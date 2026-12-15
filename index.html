@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>CHRONO // DEFENSE 3D — Three.js Tactical Tower Defense</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c121c'/%3E%3Cpolygon points='32,8 54,32 32,56 10,32' fill='none' stroke='%2300d9f5' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23f5c33b'/%3E%3C/svg%3E" />
+  <meta name="description" content="CHRONO // DEFENSE 3D: A Three.js tower defense game spanning eras from Stone Age to Astral Singularity, with branching Tech & Mystic timelines, Doodle Sketchpad, and Plains Village modes." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+</head>
+<body class="theme-chrono">
+  <div id="app">
+    <!-- 3D WebGL Viewport -->
+    <main id="viewport-wrap">
+      <canvas id="game-canvas"></canvas>
+      <div id="vfx-overlay" aria-hidden="true"></div>
+      <div id="white-flash"></div>
+    </main>
+
+    <!-- In-Game Top Telemetry Bar -->
+    <header id="top-hud" class="hud-layer hidden">
+      <div class="hud-cluster hud-stats">
+        <div class="stat-chip era-chip">
+          <span class="stat-label">ERA</span>
+          <span id="hud-era" class="stat-value">STONE AGE</span>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-label">WAVE</span>
+          <span id="hud-wave" class="stat-value mono">0</span>
+        </div>
+        <div class="stat-chip hp-chip">
+          <span class="stat-label">CORE</span>
+          <span id="hud-hp" class="stat-value mono">20/20</span>
+        </div>
+        <div class="stat-chip cr-chip">
+          <span class="stat-label">CREDITS</span>
+          <span id="hud-credits" class="stat-value mono">450</span>
+        </div>
+        <div class="stat-chip score-chip hide-mobile">
+          <span class="stat-label">SCORE</span>
+          <span id="hud-score" class="stat-value mono">0</span>
+        </div>
+      </div>
+
+      <div id="hud-anomaly-banner" class="anomaly-banner hidden"></div>
+
+      <div class="hud-cluster hud-controls">
+        <button id="btn-speed" class="icon-btn" title="Game Speed [Tab]">1x</button>
+        <button id="btn-auto" class="icon-btn" title="Auto Wave [A]">AUTO</button>
+        <button id="btn-cam" class="icon-btn" title="Toggle Top-Down View">3D</button>
+        <button id="btn-cam-reset" class="icon-btn hide-mobile" title="Reset Camera">RST</button>
+        <button id="btn-index" class="icon-btn" title="Chrono-Database [I]">DB</button>
+        <button id="btn-pause" class="icon-btn" title="Pause [Esc]">II</button>
+      </div>
+    </header>
+
+    <!-- Targeting Hint Banner -->
+    <div id="targeting-banner" class="targeting-banner hidden">
+      <span id="targeting-text">TAP MAP TO DEPLOY ABILITY</span>
+      <button id="btn-cancel-target" class="btn-sm">CANCEL</button>
+    </div>
+
+    <!-- Desktop Right Sidebar / Mobile Slide-Up Drawer -->
+    <aside id="command-dock" class="hud-layer hidden">
+      <div class="dock-header">
+        <div class="dock-title-wrap">
+          <span id="dock-mode-badge" class="mode-tag">CLASSIC</span>
+          <h2 id="dock-title">DEFENSE GRID</h2>
+        </div>
+        <button id="btn-close-dock" class="icon-btn show-mobile" aria-label="Close Drawer">✕</button>
+      </div>
+
+      <!-- Wave Telemetry -->
+      <div class="wave-progress-wrap">
+        <div class="wave-progress-meta">
+          <span id="wave-status-text">STANDBY — READY</span>
+          <span id="greed-badge" class="greed-tag hidden">GREED x1</span>
+        </div>
+        <div class="progress-track">
+          <div id="wave-progress-fill" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <!-- Build Section OR Flux Materialize -->
+      <section id="build-section" class="dock-section">
+        <div id="flux-panel" class="flux-panel hidden">
+          <button id="btn-flux-summon" class="btn-primary btn-full">
+            <span>MATERIALIZE NODE [D]</span>
+            <span id="flux-cost-label" class="mono">60 CR</span>
+          </button>
+          <p class="hint-text">Spawns random tower on road perimeter. Tap two equal-level towers to merge (up to Lv.7). 25% Prismatic Wildcard.</p>
+        </div>
+        <div id="tower-grid" class="tower-grid"></div>
+      </section>
+
+      <!-- Selected Tower Inspector -->
+      <section id="inspector-section" class="dock-section inspector-card hidden">
+        <div class="inspector-top">
+          <div>
+            <h3 id="insp-name">Tower Name</h3>
+            <span id="insp-role" class="role-pill">Kinetic</span>
+          </div>
+          <span id="insp-lvl" class="lvl-badge mono">LV.1</span>
+        </div>
+        <div id="insp-stats" class="insp-stats mono"></div>
+        <div id="insp-heat-wrap" class="heat-wrap hidden">
+          <div class="heat-meta">
+            <span>THERMAL LOAD</span>
+            <span id="insp-heat-val" class="mono">0%</span>
+          </div>
+          <div class="progress-track"><div id="insp-heat-fill" class="progress-fill heat-fill"></div></div>
+        </div>
+        <div class="insp-actions">
+          <button id="btn-insp-upgrade" class="btn-action btn-upgrade">UPGRADE</button>
+          <button id="btn-insp-target" class="btn-action">TARGET: FIRST</button>
+          <button id="btn-insp-fuse" class="btn-action btn-fuse hidden">FUSE [M]</button>
+          <button id="btn-insp-sell" class="btn-action btn-danger">SELL</button>
+        </div>
+      </section>
+
+      <!-- Active Augments Chips -->
+      <div id="augments-strip" class="augments-strip hidden"></div>
+
+      <!-- Tactical Actions Footer -->
+      <section class="dock-actions">
+        <button id="btn-next-wave" class="btn-primary btn-wave">LAUNCH WAVE [SPACE]</button>
+        <div class="ability-row">
+          <button id="btn-ability" class="btn-ability">
+            <span id="lbl-ability-name">METEOR STRIKE</span>
+            <span id="lbl-ability-sub" class="mono">80 CR [F]</span>
+          </button>
+          <button id="btn-overdrive" class="btn-ability">
+            <span>OVERDRIVE</span>
+            <span id="lbl-overdrive-sub" class="mono">80 CR [R]</span>
+          </button>
+          <button id="btn-rewind" class="btn-ability">
+            <span>REWIND</span>
+            <span id="lbl-rewind-sub" class="mono">READY [E]</span>
+          </button>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Mobile Bottom Quick Dock -->
+    <nav id="mobile-dock" class="hud-layer hidden" aria-label="Mobile Tactical Controls">
+      <button id="m-btn-build" class="m-dock-btn primary-tint">BUILD</button>
+      <button id="m-btn-wave" class="m-dock-btn accent-fill">WAVE</button>
+      <button id="m-btn-ability" class="m-dock-btn">STRIKE</button>
+      <button id="m-btn-overdrive" class="m-dock-btn">2x SPD</button>
+      <button id="m-btn-rewind" class="m-dock-btn">REWIND</button>
+    </nav>
+
+    <!-- Intro & Era Transition Overlay -->
+    <div id="cinematic-overlay" class="overlay-screen hidden">
+      <div class="cinematic-box">
+        <div id="cinematic-kicker" class="kicker">TIMELINE INITIALIZATION</div>
+        <h1 id="cinematic-title">STONE AGE</h1>
+        <p id="cinematic-sub">Establishing defensive perimeter...</p>
+        <button id="btn-skip-intro" class="btn-secondary">SKIP [SPACE]</button>
+      </div>
+    </div>
+
+    <!-- Main Menu Overlay -->
+    <div id="menu-overlay" class="overlay-screen">
+      <div class="menu-card">
+        <div class="kicker">3D TACTICAL TIMELINE ENGINE</div>
+        <h1 class="brand-title">CHRONO // DEFENSE</h1>
+        <p class="brand-sub">Defend the Core Reactor across 11 eras, branching Tech &amp; Mystic timelines, Notebook Sketchpad, and Plains Village raids.</p>
+        <div class="menu-buttons">
+          <button id="btn-menu-play" class="btn-primary btn-lg">ENGAGE OPERATION</button>
+          <button id="btn-menu-index" class="btn-secondary btn-lg">CHRONO-DATABASE [I]</button>
+          <button id="btn-menu-settings" class="btn-secondary btn-lg">SYSTEM SETTINGS</button>
+        </div>
+        <div class="menu-footer-hints">
+          <span>Desktop: Click to build · Right-drag to orbit · Scroll to zoom</span>
+          <span>Mobile: Tap to build · Drag to pan · Pinch to zoom</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mode Select Overlay -->
+    <div id="mode-overlay" class="overlay-screen hidden">
+      <div class="modal-panel modal-wide">
+        <div class="modal-head">
+          <div>
+            <div class="kicker">TIMELINE ARCHITECTURE</div>
+            <h2>CHOOSE GAME PROTOCOL</h2>
+          </div>
+          <button id="btn-mode-back" class="btn-secondary">BACK</button>
+        </div>
+        <div id="mode-grid" class="mode-grid"></div>
+      </div>
+    </div>
+
+    <!-- Branch Select Modal (After Medieval Age) -->
+    <div id="branch-overlay" class="overlay-screen hidden">
+      <div class="modal-panel modal-wide">
+        <div class="modal-head">
+          <div>
+            <div class="kicker">TIMELINE DIVERGENCE DETECTED</div>
+            <h2>SELECT EVOLUTIONARY BRANCH</h2>
+          </div>
+        </div>
+        <div id="branch-grid" class="branch-grid"></div>
+      </div>
+    </div>
+
+    <!-- Augment Draft Modal -->
+    <div id="augment-overlay" class="overlay-screen hidden">
+      <div class="modal-panel modal-wide">
+        <div class="modal-head">
+          <div>
+            <div class="kicker">ERA ADVANCE REWARD</div>
+            <h2>DRAFT TACTICAL AUGMENT</h2>
+          </div>
+        </div>
+        <div id="augment-grid" class="augment-grid"></div>
+      </div>
+    </div>
+
+    <!-- Chrono-Database (Index) Modal -->
+    <div id="index-overlay" class="overlay-screen hidden">
+      <div class="modal-panel modal-xl">
+        <div class="modal-head">
+          <div>
+            <div class="kicker">TACTICAL ARCHIVE</div>
+            <h2>CHRONO-DATABASE</h2>
+          </div>
+          <button id="btn-index-close" class="btn-secondary">CLOSE [ESC]</button>
+        </div>
+        <div class="index-toolbar">
+          <div id="index-tabs" class="pill-group"></div>
+          <div id="index-branches" class="pill-group"></div>
+        </div>
+        <div id="index-eras" class="pill-group era-pills"></div>
+        <div id="index-content" class="index-content"></div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-overlay" class="overlay-screen hidden">
+      <div class="modal-panel modal-sm">
+        <div class="modal-head">
+          <h2>SYSTEM SETTINGS</h2>
+          <button id="btn-settings-close" class="btn-secondary">DONE</button>
+        </div>
+        <div class="settings-list">
+          <label class="setting-row">
+            <span>3D Bloom Post-Processing</span>
+            <input type="checkbox" id="set-bloom" checked />
+          </label>
+          <label class="setting-row">
+            <span>Procedural Web Audio SFX</span>
+            <input type="checkbox" id="set-sound" checked />
+          </label>
+          <label class="setting-row">
+            <span>3D Combat Particles</span>
+            <input type="checkbox" id="set-particles" checked />
+          </label>
+          <label class="setting-row">
+            <span>Auto-Launch Next Wave</span>
+            <input type="checkbox" id="set-autowave" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Modal -->
+    <div id="pause-overlay" class="overlay-screen hidden">
+      <div class="modal-panel modal-sm">
+        <div class="modal-head">
+          <h2>SIMULATION PAUSED</h2>
+        </div>
+        <div class="menu-buttons">
+          <button id="btn-pause-resume" class="btn-primary">RESUME OPERATION</button>
+          <button id="btn-pause-index" class="btn-secondary">CHRONO-DATABASE [I]</button>
+          <button id="btn-pause-settings" class="btn-secondary">SETTINGS</button>
+          <button id="btn-pause-restart" class="btn-secondary">RESTART OPERATION</button>
+          <button id="btn-pause-menu" class="btn-danger">ABORT TO MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameover-overlay" class="overlay-screen hidden">
+      <div class="modal-panel modal-sm">
+        <div class="kicker danger-text">CORE REACTOR BREACHED</div>
+        <h2>OPERATION TERMINATED</h2>
+        <div id="gameover-stats" class="gameover-stats mono"></div>
+        <div class="menu-buttons">
+          <button id="btn-go-retry" class="btn-primary">RE-DEPLOY [SPACE]</button>
+          <button id="btn-go-menu" class="btn-secondary">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
