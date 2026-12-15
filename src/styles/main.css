@@ -386,6 +386,7 @@ body.theme-doodle .icon-btn.active {
 /* Tower Grid */
 #build-section {
   flex: 1;
+  overflow-x: hidden;
   overflow-y: auto;
   min-height: 0;
   padding-right: 2px;

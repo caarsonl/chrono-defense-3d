@@ -1,4 +1,3 @@
-import './styles/main.css';
 import { SoundManager } from './game/audio.js';
 import { ChronoDefenseEngine } from './game/engine.js';
 import { SceneManager } from './render/sceneManager.js';
