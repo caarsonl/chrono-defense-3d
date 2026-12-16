@@ -41,12 +41,14 @@ export class VFXManager {
     this.rangeFill.visible = false;
     this.group.add(this.rangeFill);
 
-    // Hover placement tile indicator
+    // Hover placement tile indicator (flat 2D highlight on ground)
+    const hoverGeo = new THREE.PlaneGeometry(CELL_WORLD * 0.94, CELL_WORLD * 0.94);
+    hoverGeo.rotateX(-Math.PI / 2);
     this.hoverTile = new THREE.Mesh(
-      new THREE.BoxGeometry(CELL_WORLD * 0.94, 0.16, CELL_WORLD * 0.94),
-      new THREE.MeshBasicMaterial({ color: 0x00ff8c, transparent: true, opacity: 0.35 }),
+      hoverGeo,
+      new THREE.MeshBasicMaterial({ color: 0x00ff8c, transparent: true, opacity: 0.38, depthWrite: false }),
     );
-    this.hoverTile.position.y = 0.12;
+    this.hoverTile.position.y = 0.04;
     this.hoverTile.visible = false;
     this.group.add(this.hoverTile);
 

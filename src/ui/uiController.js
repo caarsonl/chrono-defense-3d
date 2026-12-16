@@ -196,7 +196,7 @@ export class UIController {
     });
     this.el.btnCam.addEventListener('click', () => {
       const top = this.sceneMgr.toggleTopDown();
-      this.el.btnCam.textContent = top ? 'TOP' : '3D';
+      this.el.btnCam.textContent = top ? 'TOP' : '2.5D';
     });
     this.el.btnCamReset.addEventListener('click', () => this.sceneMgr.resetCamera());
     this.el.btnIndex.addEventListener('click', () => this.openIndex('PLAYING'));

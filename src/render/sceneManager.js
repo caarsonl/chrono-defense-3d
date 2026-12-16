@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {
-  GRID_COLS, GRID_ROWS, PLAY_WIDTH, PLAY_HEIGHT,
+  GRID_COLS, GRID_ROWS, PLAY_WIDTH, PLAY_HEIGHT, WORLD_WIDTH, WORLD_HEIGHT,
   gameToWorld, gridToWorld, worldToGrid, worldToGamePx, rgbToInt, DOODLE_PAPER,
 } from '../game/config.js';
 import { buildTerrainGroup } from './terrainBuilder.js';
@@ -19,67 +19,44 @@ export class SceneManager {
     this.hoverCell = null;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x080d16);
+    this.scene.background = new THREE.Color(0x0c121e);
 
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
 
-    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.5, 220);
-    this._applyDefaultCamera();
+    // Locked 2.5D Orthographic Camera (zero 3D perspective distortion!)
+    this.camera = new THREE.OrthographicCamera(-24, 24, 18, -18, 1, 180);
+    this._updateOrthoFrustum(w, h);
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(w, h, false);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMapping = THREE.NoToneMapping;
 
-    // Post-processing Bloom
+    // Optional subtle Bloom for glowing beams & shockwaves
     this.composer = new EffectComposer(this.renderer);
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.55, 0.72);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.45, 0.82);
     this.composer.addPass(this.bloomPass);
 
-    // Controls (Desktop right-drag/wheel + Mobile 1-finger pan / 2-finger pinch-zoom)
+    // 2D Pan & Zoom ONLY (3D rotation completely disabled!)
     this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableRotate = false;
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
-    this.controls.maxPolarAngle = Math.PI * 0.44;
-    this.controls.minPolarAngle = 0.15;
-    this.controls.minDistance = 16;
-    this.controls.maxDistance = 78;
+    this.controls.dampingFactor = 0.1;
+    this.controls.screenSpacePanning = true;
+    this.controls.minZoom = 0.72;
+    this.controls.maxZoom = 2.4;
     this.controls.mouseButtons = {
-      LEFT: null, // Reserve left-click for crisp tower placement / selection!
+      LEFT: null, // Left-click reserved for crisp tower placement / selection
       MIDDLE: THREE.MOUSE.DOLLY,
-      RIGHT: THREE.MOUSE.ROTATE,
+      RIGHT: THREE.MOUSE.PAN,
     };
     this.controls.touches = {
       ONE: THREE.TOUCH.PAN,
-      TWO: THREE.TOUCH.DOLLY_ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
     };
-
-    // Lighting
-    this.hemiLight = new THREE.HemisphereLight(0xcbe8ff, 0x1b2334, 0.9);
-    this.scene.add(this.hemiLight);
-
-    this.dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
-    this.dirLight.position.set(18, 34, 20);
-    this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
-    this.dirLight.shadow.camera.near = 5;
-    this.dirLight.shadow.camera.far = 95;
-    const d = 28;
-    this.dirLight.shadow.camera.left = -d;
-    this.dirLight.shadow.camera.right = d;
-    this.dirLight.shadow.camera.top = d;
-    this.dirLight.shadow.camera.bottom = -d;
-    this.scene.add(this.dirLight);
-
-    this.accentLight = new THREE.PointLight(0x00f0ff, 2.5, 40);
-    this.accentLight.position.set(0, 8, 0);
-    this.scene.add(this.accentLight);
 
     // Raycasting plane at y = 0
     this.raycaster = new THREE.Raycaster();
@@ -94,44 +71,68 @@ export class SceneManager {
     this.projMeshes = new Map();
     this.vfx = new VFXManager(this.scene, vfxOverlay);
 
-    // Ambient floating stars/dust in 3D space
+    // Subtle 2D ambient dust overlay
     this._buildAmbientParticles();
+    this.resetCamera();
     this.rebuildEnvironment();
     this._bindPointerEvents();
 
     window.addEventListener('resize', () => this.resize());
   }
 
+  _updateOrthoFrustum(w, h) {
+    const aspect = Math.max(0.25, w / Math.max(1, h));
+    // Account for desktop right sidebar (~340px) so the 2D board centers cleanly in visible space
+    const isDesktop = w > 900;
+    const padW = (WORLD_WIDTH + 6) * (isDesktop ? 1.24 : 1.06);
+    const padH = (WORLD_HEIGHT + 7) * (isDesktop ? 1.16 : 1.28);
+
+    let viewH = padH;
+    let viewW = viewH * aspect;
+    if (viewW < padW) {
+      viewW = padW;
+      viewH = viewW / aspect;
+    }
+
+    this.camera.left = -viewW / 2;
+    this.camera.right = viewW / 2;
+    this.camera.top = viewH / 2;
+    this.camera.bottom = -viewH / 2;
+    this.camera.updateProjectionMatrix();
+  }
+
   _buildAmbientParticles() {
-    const count = 180;
+    const count = 90;
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 85;
-      pos[i * 3 + 1] = Math.random() * 22 + 1;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 75;
+      pos[i * 3] = (Math.random() - 0.5) * (WORLD_WIDTH + 8);
+      pos[i * 3 + 1] = 3.2;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * (WORLD_HEIGHT + 8);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ color: 0x66e8ff, size: 0.25, transparent: true, opacity: 0.5 });
+    const mat = new THREE.PointsMaterial({ color: 0x66e8ff, size: 3.0, sizeAttenuation: false, transparent: true, opacity: 0.4 });
     this.ambientPoints = new THREE.Points(geo, mat);
     this.scene.add(this.ambientPoints);
   }
 
-  _applyDefaultCamera() {
-    const aspect = (this.canvas.clientWidth || window.innerWidth) / Math.max(1, this.canvas.clientHeight || window.innerHeight);
-    const mobileBoost = aspect < 0.9 ? 1.55 : (aspect < 1.25 ? 1.22 : 1.0);
-    if (this.isTopDown) {
-      this.camera.position.set(0, 48 * mobileBoost, 6 * mobileBoost);
-    } else {
-      this.camera.position.set(0, 34 * mobileBoost, 28 * mobileBoost);
-    }
-    this.camera.lookAt(0, 0, 0);
-  }
-
   resetCamera() {
-    this._applyDefaultCamera();
-    this.controls.target.set(0, 0, 0);
-    this.controls.update();
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const isDesktop = w > 900;
+    // Slight rightward target offset on desktop so the 2D map sits neatly to the left of the command dock
+    const offsetX = isDesktop ? 5.2 : 0;
+    const offsetZ = isDesktop ? -0.8 : 0.8;
+    // Classic 2.5D orthographic pitch (~74 deg: flat crisp 2D ground + upright 2.5D sprites!)
+    const zTilt = this.isTopDown ? 2.5 : 15.0;
+    this.camera.position.set(offsetX, 55, offsetZ + zTilt);
+    this.camera.zoom = 1.0;
+    this.camera.updateProjectionMatrix();
+    if (this.controls) {
+      this.controls.target.set(offsetX, 0, offsetZ);
+      this.controls.update();
+    } else {
+      this.camera.lookAt(offsetX, 0, offsetZ);
+    }
   }
 
   toggleTopDown() {
@@ -152,26 +153,13 @@ export class SceneManager {
     const mode = this.engine.gameMode;
     if (mode === 'DOODLE') {
       this.scene.background = new THREE.Color(rgbToInt(DOODLE_PAPER));
-      this.scene.fog = new THREE.Fog(rgbToInt(DOODLE_PAPER), 65, 130);
-      this.hemiLight.intensity = 1.25;
-      this.dirLight.intensity = 0.8;
-      this.accentLight.intensity = 0;
       this.ambientPoints.visible = false;
     } else if (mode === 'VILLAGE') {
-      this.scene.background = new THREE.Color(0x7cc4ff);
-      this.scene.fog = new THREE.Fog(0x7cc4ff, 58, 125);
-      this.hemiLight.intensity = 1.15;
-      this.dirLight.intensity = 1.3;
-      this.accentLight.intensity = 0.4;
+      this.scene.background = new THREE.Color(0x478529);
       this.ambientPoints.visible = false;
     } else {
-      const bg = new THREE.Color(rgbToInt(age.bg_color)).multiplyScalar(0.55);
+      const bg = new THREE.Color(rgbToInt(age.bg_color)).multiplyScalar(0.85);
       this.scene.background = bg;
-      this.scene.fog = new THREE.Fog(bg, 52, 118);
-      this.hemiLight.intensity = 1.25;
-      this.dirLight.intensity = 1.65;
-      this.accentLight.color.setHex(rgbToInt(age.ui_accent));
-      this.accentLight.intensity = 3.2;
       this.ambientPoints.material.color.setHex(rgbToInt(age.ui_accent));
       this.ambientPoints.visible = this.engine.settingParticles;
     }
@@ -207,20 +195,18 @@ export class SceneManager {
     let downPos = null;
 
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (e.button === 2) return; // right-click orbits
+      if (e.button === 2) return;
       downPos = { x: e.clientX, y: e.clientY };
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
-      const hit = this._raycastGround(e.clientX, e.clientY);
-      this.hoverCell = hit;
+      this.hoverCell = this._raycastGround(e.clientX, e.clientY);
     });
 
     window.addEventListener('pointerup', (e) => {
       if (!downPos) return;
       const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
       downPos = null;
-      // Treat any crisp tap/click (movement < 14px) as grid interaction!
       if (dist < 14 && e.button !== 2) {
         const hit = this._raycastGround(e.clientX, e.clientY);
         if (hit && hit.inBounds) {
@@ -230,9 +216,7 @@ export class SceneManager {
       }
     });
 
-    this.canvas.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-    });
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   getHoverGamePx() {
@@ -247,8 +231,7 @@ export class SceneManager {
     const w = parent ? parent.clientWidth : window.innerWidth;
     const h = parent ? parent.clientHeight : window.innerHeight;
     if (w <= 0 || h <= 0) return;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this._updateOrthoFrustum(w, h);
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h);
   }
@@ -256,20 +239,9 @@ export class SceneManager {
   syncAndRender(timeSec) {
     this.controls.update();
 
-    // Animate terrain elements (Core Reactor / Spawn Portal)
-    if (this.terrainGroup?.userData?.reactor) {
-      const { crystal, r1, r2 } = this.terrainGroup.userData.reactor.userData;
-      crystal.rotation.y = timeSec * 1.4;
-      crystal.position.y = 1.65 + Math.sin(timeSec * 2.5) * 0.16;
-      r1.rotation.x = timeSec * 1.1;
-      r1.rotation.y = timeSec * 0.7;
-      r2.rotation.z = -timeSec * 1.3;
-    }
-    if (this.terrainGroup?.userData?.spawnPortal) {
-      this.terrainGroup.userData.spawnPortal.rotation.z = timeSec * 1.8;
-    }
-    if (this.ambientPoints.visible) {
-      this.ambientPoints.rotation.y = timeSec * 0.03;
+    // Gentle 2.5D floating bob on Core Reactor
+    if (this.terrainGroup?.userData?.reactor?.userData?.sprite) {
+      this.terrainGroup.userData.reactor.userData.sprite.position.y = 0.08 + Math.sin(timeSec * 2.8) * 0.14;
     }
 
     const isDoodle = this.engine.gameMode === 'DOODLE';
@@ -283,20 +255,21 @@ export class SceneManager {
       if (!mesh) {
         mesh = createTowerMesh(t, this.engine.gameMode);
         const pos = gridToWorld(t.gx, t.gy, 0);
-        mesh.position.set(pos.x, pos.y, pos.z);
+        mesh.position.set(pos.x, 0, pos.z);
         this.scene.add(mesh);
         this.towerMeshes.set(t.id, mesh);
       }
       syncTowerVisuals(mesh, t, isDoodle);
       const ud = mesh.userData;
       ud.turret.rotation.y = -(t.angle * Math.PI) / 180;
-      const rec = t.recoil * 0.05;
+      const rec = t.recoil * 0.045;
       ud.turret.position.x = -Math.cos((t.angle * Math.PI) / 180) * rec;
       ud.turret.position.z = -Math.sin((t.angle * Math.PI) / 180) * rec;
-      if (ud.turret.userData.spinCrystal) ud.turret.userData.spinCrystal.rotation.y = timeSec * 2.2;
-      if (ud.turret.userData.spinRing) ud.turret.userData.spinRing.rotation.z = timeSec * 1.8;
       ud.alertRing.visible = t.overheated || t.scrambleTimer > 0;
       ud.selectRing.visible = this.engine.selectedTower === t || this.engine.fusionSource === t;
+
+      // Subtle 2.5D depth ordering
+      ud.baseSprite.renderOrder = 10 + Math.round(mesh.position.z * 2);
 
       for (const d of t.drones) {
         activeDrones.add(d.id);
@@ -306,9 +279,8 @@ export class SceneManager {
           this.scene.add(dMesh);
           this.droneMeshes.set(d.id, dMesh);
         }
-        const dp = gameToWorld(d.x, d.y, 1.9 + Math.sin(timeSec * 4 + d.ang) * 0.18);
-        dMesh.position.set(dp.x, dp.y, dp.z);
-        dMesh.rotation.y = timeSec * 3;
+        const dp = gameToWorld(d.x, d.y, 0);
+        dMesh.position.set(dp.x, Math.sin(timeSec * 4 + d.ang) * 0.15, dp.z);
       }
     }
     for (const [id, mesh] of this.towerMeshes) {
@@ -324,7 +296,7 @@ export class SceneManager {
       }
     }
 
-    // Sync Enemies
+    // Sync Enemies (2.5D standees with lively walk bob & directional facing!)
     const activeEnemies = new Set();
     for (const e of this.engine.enemies) {
       activeEnemies.add(e.id);
@@ -334,32 +306,32 @@ export class SceneManager {
         this.scene.add(mesh);
         this.enemyMeshes.set(e.id, mesh);
       }
-      const bob = e.isFlying ? 2.5 + Math.sin(e.animTick * 0.5) * 0.25 : Math.abs(Math.sin(e.animTick)) * 0.16;
-      const ep = gameToWorld(e.x, e.y, bob);
-      mesh.position.set(ep.x, ep.y, ep.z);
-      mesh.rotation.y = -(e.angle * Math.PI) / 180;
+      const ep = gameToWorld(e.x, e.y, 0);
+      mesh.position.set(ep.x, 0, ep.z);
 
       const ud = mesh.userData;
-      if (ud.bossCrown) ud.bossCrown.rotation.z = timeSec * 2.5;
+      const bob = e.isFlying
+        ? 1.85 + Math.sin(e.animTick * 0.45) * 0.22
+        : 0.05 + Math.abs(Math.sin(e.animTick)) * 0.18;
+      ud.sprite.position.y = bob;
+
+      // Face left or right based on travel angle
+      const rad = (e.angle * Math.PI) / 180;
+      const dirX = Math.cos(rad) < -0.15 ? -1 : 1;
+      ud.sprite.scale.set(ud.spriteSize * dirX, ud.spriteSize, 1);
+      ud.sprite.renderOrder = 20 + Math.round(ep.z * 2) + (e.isFlying ? 40 : 0);
+
       ud.shieldMesh.visible = e.shield > 0;
       ud.statusRing.visible = e.charging || e.staggered;
       if (e.charging) ud.statusRing.material.color.setHex(0xff324b);
       else if (e.staggered) ud.statusRing.material.color.setHex(0xffd22d);
 
+      // Status tint on sprite material
       if (!isDoodle) {
-        if (e.hitFlash > 0) {
-          ud.bodyMat.emissive.setHex(0xffffff);
-          ud.bodyMat.emissiveIntensity = 0.7;
-        } else if (e.slowTimer > 0) {
-          ud.bodyMat.emissive.setHex(0x00f0ff);
-          ud.bodyMat.emissiveIntensity = 0.45;
-        } else if (e.corrodeTimer > 0) {
-          ud.bodyMat.emissive.setHex(0x00ff8c);
-          ud.bodyMat.emissiveIntensity = 0.45;
-        } else {
-          ud.bodyMat.emissive.setHex(ud.baseColor);
-          ud.bodyMat.emissiveIntensity = e.isBoss ? 0.32 : 0.14;
-        }
+        if (e.hitFlash > 0) ud.spMat.color.setHex(0xffcccc);
+        else if (e.slowTimer > 0) ud.spMat.color.setHex(0x88f4ff);
+        else if (e.corrodeTimer > 0) ud.spMat.color.setHex(0x88ffaa);
+        else ud.spMat.color.setHex(0xffffff);
       }
     }
     for (const [id, mesh] of this.enemyMeshes) {
@@ -379,7 +351,7 @@ export class SceneManager {
         this.scene.add(mesh);
         this.projMeshes.set(p.id, mesh);
       }
-      const wp = gameToWorld(p.x, p.y, p.isVortex ? 0.8 : 1.05);
+      const wp = gameToWorld(p.x, p.y, p.isVortex ? 0.15 : 1.15);
       mesh.position.set(wp.x, wp.y, wp.z);
       if (p.isVortex && mesh.userData.ring) {
         mesh.userData.ring.rotation.z = timeSec * 6.0;
@@ -395,21 +367,19 @@ export class SceneManager {
     }
 
     // Screen Shake offset
-    let shakeX = 0, shakeY = 0;
+    let shakeX = 0, shakeZ = 0;
     if (this.engine.screenShake > 0) {
       const mag = this.engine.screenShake * 0.04;
       shakeX = (Math.random() - 0.5) * mag;
-      shakeY = (Math.random() - 0.5) * mag;
+      shakeZ = (Math.random() - 0.5) * mag;
       this.camera.position.x += shakeX;
-      this.camera.position.y += shakeY;
+      this.camera.position.z += shakeZ;
     }
 
-    // Update 3D VFX & projected HUD elements
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     this.vfx.update(this.engine, this.camera, w, h, this.hoverCell);
 
-    // Render with or without Bloom
     const useBloom = this.engine.settingBloom && !isDoodle;
     if (useBloom) {
       this.composer.render();
@@ -417,9 +387,9 @@ export class SceneManager {
       this.renderer.render(this.scene, this.camera);
     }
 
-    if (shakeX !== 0 || shakeY !== 0) {
+    if (shakeX !== 0 || shakeZ !== 0) {
       this.camera.position.x -= shakeX;
-      this.camera.position.y -= shakeY;
+      this.camera.position.z -= shakeZ;
     }
   }
 }

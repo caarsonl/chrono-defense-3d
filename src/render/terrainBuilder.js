@@ -1,175 +1,482 @@
 import * as THREE from 'three';
 import {
-  GRID_COLS, GRID_ROWS, CELL_WORLD, WORLD_WIDTH, WORLD_HEIGHT,
-  gridToWorld, rgbToInt, rgbToCss, DOODLE_INK, DOODLE_PAPER,
+  GRID_COLS, GRID_ROWS, WORLD_WIDTH, WORLD_HEIGHT, CELL_WORLD,
+  gridToWorld, rgbToCss, DOODLE_INK, DOODLE_PAPER,
 } from '../game/config.js';
 
-function createGroundTexture(age, gameMode) {
+function seededRand(seed) {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+/**
+ * Draws the entire 2D battlefield background (ground, biome details, grid,
+ * illustrated 2D road/paths, direction chevrons, spawn/exit pads) onto a single
+ * crisp high-resolution 2D CanvasTexture. Zero 3D geometry on the background!
+ */
+function create2DBattlefieldCanvas(engine) {
+  const CELL_PX = 64;
+  const W = GRID_COLS * CELL_PX; // 1408
+  const H = GRID_ROWS * CELL_PX; // 1152
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = W;
+  canvas.height = H;
   const ctx = canvas.getContext('2d');
 
-  if (gameMode === 'DOODLE') {
+  const age = engine.currentAge;
+  const mode = engine.gameMode;
+  const isDoodle = mode === 'DOODLE';
+  const isVillage = mode === 'VILLAGE';
+  const rand = seededRand((engine.ageIndex + 1) * 7919 + (isDoodle ? 13 : isVillage ? 29 : 1));
+
+  // 1. Base 2D Ground Paint
+  if (isDoodle) {
     ctx.fillStyle = rgbToCss(DOODLE_PAPER);
-    ctx.fillRect(0, 0, 512, 512);
-    // Ruled notebook grid lines
-    ctx.strokeStyle = 'rgba(130, 175, 220, 0.42)';
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i <= 512; i += 32) {
-      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle paper grain
+    ctx.fillStyle = 'rgba(180, 172, 156, 0.14)';
+    for (let i = 0; i < 600; i++) {
+      ctx.fillRect(rand() * W, rand() * H, 2, 2);
     }
-    // Red margin line
-    ctx.strokeStyle = 'rgba(220, 75, 85, 0.55)';
+
+    // Notebook horizontal & vertical faint blue lines
+    ctx.strokeStyle = 'rgba(110, 165, 220, 0.42)';
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x <= W; x += CELL_PX) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+    for (let y = 0; y <= H; y += CELL_PX) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+
+    // Double red notebook margin line
+    ctx.strokeStyle = 'rgba(218, 72, 82, 0.55)';
     ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(42, 0); ctx.lineTo(42, 512); ctx.stroke();
-  } else if (gameMode === 'VILLAGE') {
-    ctx.fillStyle = '#58a334';
-    ctx.fillRect(0, 0, 512, 512);
-    // Minecraft pixelated grass noise
-    const shades = ['#4e962d', '#62b03b', '#529c30', '#6bb844', '#488c28'];
-    for (let x = 0; x < 512; x += 16) {
-      for (let y = 0; y < 512; y += 16) {
-        ctx.fillStyle = shades[(x * 7 + y * 13) % shades.length];
-        ctx.fillRect(x, y, 16, 16);
+    ctx.beginPath(); ctx.moveTo(CELL_PX * 1.15, 0); ctx.lineTo(CELL_PX * 1.15, H); ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(CELL_PX * 1.24, 0); ctx.lineTo(CELL_PX * 1.24, H); ctx.stroke();
+
+    // Binder punch holes on left margin
+    for (let i = 0; i < 4; i++) {
+      const hy = H * (0.16 + i * 0.225);
+      ctx.fillStyle = '#d4d0c5';
+      ctx.beginPath(); ctx.arc(CELL_PX * 0.55, hy, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(25,28,36,0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  } else if (isVillage) {
+    // Rich 2D Minecraft Plains grass tiles
+    const shades = ['#5da838', '#549c31', '#65b33e', '#4f942c', '#6ab942'];
+    for (let gx = 0; gx < GRID_COLS; gx++) {
+      for (let gy = 0; gy < GRID_ROWS; gy++) {
+        const px = gx * CELL_PX;
+        const py = gy * CELL_PX;
+        ctx.fillStyle = shades[(gx * 5 + gy * 11) % shades.length];
+        ctx.fillRect(px, py, CELL_PX, CELL_PX);
+        // Pixelated grass flecks inside each tile
+        for (let k = 0; k < 6; k++) {
+          ctx.fillStyle = k % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(20,50,10,0.09)';
+          ctx.fillRect(px + Math.floor(rand() * 8) * 8, py + Math.floor(rand() * 8) * 8, 8, 8);
+        }
+        // Subtle flowers on non-path grass
+        if (gx !== 11 && gy !== 9 && rand() < 0.08) {
+          const fx = px + 14 + rand() * 36;
+          const fy = py + 14 + rand() * 36;
+          ctx.fillStyle = rand() < 0.5 ? '#ffeb3b' : '#ff5252';
+          ctx.fillRect(fx, fy, 6, 6);
+        }
       }
     }
-  } else {
-    // Lift 2D Pygame dark RGB values for rich, readable 3D PBR lighting
-    const [br, bg, bb] = age.bg_color;
-    const r = Math.min(255, Math.round(br * 1.85 + 24));
-    const g = Math.min(255, Math.round(bg * 1.85 + 24));
-    const b = Math.min(255, Math.round(bb * 1.85 + 28));
-    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-    ctx.fillRect(0, 0, 512, 512);
-    // Subtle organic/tactical tile texture
-    for (let i = 0; i < 420; i++) {
-      const x = (i * 97) % 512;
-      const y = (i * 193) % 512;
-      const sz = 8 + (i % 16);
-      const d = (i % 2 === 0 ? 14 : -10);
-      ctx.fillStyle = `rgba(${Math.max(0, Math.min(255, r + d))}, ${Math.max(0, Math.min(255, g + d))}, ${Math.max(0, Math.min(255, b + d))}, 0.45)`;
-      ctx.fillRect(x, y, sz, sz);
+    // Crisp tile grid
+    ctx.strokeStyle = 'rgba(30, 62, 16, 0.22)';
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x <= W; x += CELL_PX) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
     }
-    // Crisp buildable grid lines
+    for (let y = 0; y <= H; y += CELL_PX) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+  } else {
+    // Era-specific illustrated 2D terrain
+    const [br, bg, bb] = age.bg_color;
+    const r = Math.min(255, Math.round(br * 1.55 + 22));
+    const g = Math.min(255, Math.round(bg * 1.55 + 22));
+    const b = Math.min(255, Math.round(bb * 1.55 + 26));
+
+    // Radial vignette background gradient
+    const grad = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.1, W * 0.5, H * 0.5, W * 0.72);
+    grad.addColorStop(0, `rgb(${Math.min(255, r + 14)}, ${Math.min(255, g + 14)}, ${Math.min(255, b + 16)})`);
+    grad.addColorStop(1, `rgb(${Math.max(0, r - 18)}, ${Math.max(0, g - 18)}, ${Math.max(0, b - 18)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle biome texture patches (stones, foliage patches, circuit traces)
+    for (let i = 0; i < 240; i++) {
+      const px = rand() * W;
+      const py = rand() * H;
+      const rad = 10 + rand() * 34;
+      const delta = i % 2 === 0 ? 12 : -12;
+      ctx.fillStyle = `rgba(${Math.max(0, Math.min(255, r + delta))}, ${Math.max(0, Math.min(255, g + delta))}, ${Math.max(0, Math.min(255, b + delta))}, 0.22)`;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rad, rad * 0.75, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Sci-fi / Cyber / Astral circuit lines for late eras
     const [ar, ag, ab] = age.ui_accent;
-    ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.28)`;
-    ctx.lineWidth = 2;
-    const step = 512 / 4;
-    for (let i = 0; i <= 512; i += step) {
-      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+    if (engine.ageIndex >= 4) {
+      ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.14)`;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 28; i++) {
+        const sx = Math.floor(rand() * GRID_COLS) * CELL_PX;
+        const sy = Math.floor(rand() * GRID_ROWS) * CELL_PX;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + (rand() < 0.5 ? CELL_PX * 2 : -CELL_PX * 2), sy);
+        ctx.lineTo(sx + (rand() < 0.5 ? CELL_PX * 2 : -CELL_PX * 2), sy + CELL_PX);
+        ctx.stroke();
+      }
+    }
+
+    // Crisp buildable grid lines
+    ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.22)`;
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x <= W; x += CELL_PX) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+    for (let y = 0; y <= H; y += CELL_PX) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
   }
 
+  // 2. Illustrated 2D Road / Path
+  if (isVillage) {
+    // 4-way Minecraft dirt paths meeting at center (11, 9)
+    const drawDirtTile = (gx, gy) => {
+      const px = gx * CELL_PX;
+      const py = gy * CELL_PX;
+      ctx.fillStyle = '#c2985c';
+      ctx.fillRect(px + 2, py + 2, CELL_PX - 4, CELL_PX - 4);
+      ctx.strokeStyle = '#8c693a';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 2, py + 2, CELL_PX - 4, CELL_PX - 4);
+      for (let k = 0; k < 5; k++) {
+        ctx.fillStyle = k % 2 === 0 ? '#a87f47' : '#d4ac70';
+        ctx.fillRect(px + 8 + ((gx * 13 + k * 19) % 44), py + 8 + ((gy * 17 + k * 23) % 44), 6, 6);
+      }
+    };
+    for (let x = 0; x < GRID_COLS; x++) drawDirtTile(x, 9);
+    for (let y = 0; y < GRID_ROWS; y++) drawDirtTile(11, y);
+
+    // Center house cobblestone plaza
+    ctx.fillStyle = '#8b8e96';
+    ctx.fillRect(10 * CELL_PX, 8 * CELL_PX, CELL_PX * 2, CELL_PX * 3);
+    ctx.strokeStyle = '#5a5d66';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(10 * CELL_PX, 8 * CELL_PX, CELL_PX * 2, CELL_PX * 3);
+  } else {
+    const [pr, pg, pb] = age.path_color;
+    const [ar, ag, ab] = age.ui_accent;
+
+    // Continuous smooth 2D road stroke along waypoints
+    if (engine.pathWaypoints.length >= 2) {
+      const tracePath = () => {
+        ctx.beginPath();
+        engine.pathWaypoints.forEach(([gx, gy], idx) => {
+          const cx = (gx + 0.5) * CELL_PX;
+          const cy = (gy + 0.5) * CELL_PX;
+          if (idx === 0) ctx.moveTo(cx, cy);
+          else ctx.lineTo(cx, cy);
+        });
+      };
+
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (isDoodle) {
+        // Outer ink border + inner shaded paper path + dashed pencil center
+        tracePath();
+        ctx.strokeStyle = rgbToCss(DOODLE_INK);
+        ctx.lineWidth = CELL_PX * 0.92;
+        ctx.stroke();
+
+        tracePath();
+        ctx.strokeStyle = '#ece7db';
+        ctx.lineWidth = CELL_PX * 0.80;
+        ctx.stroke();
+
+        tracePath();
+        ctx.setLineDash([10, 10]);
+        ctx.strokeStyle = 'rgba(25, 28, 36, 0.45)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        // Outer rim / glow border
+        tracePath();
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.55)`;
+        ctx.lineWidth = CELL_PX * 0.94;
+        ctx.stroke();
+
+        // Road surface
+        tracePath();
+        ctx.strokeStyle = `rgb(${Math.min(255, Math.round(pr * 1.25 + 14))}, ${Math.min(255, Math.round(pg * 1.25 + 14))}, ${Math.min(255, Math.round(pb * 1.25 + 14))})`;
+        ctx.lineWidth = CELL_PX * 0.80;
+        ctx.stroke();
+
+        // Center dashed lane guide
+        tracePath();
+        ctx.setLineDash([12, 14]);
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.35)`;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    // 2D Direction chevrons along ordered path cells
+    for (let i = 1; i < engine.orderedPathCells.length - 1; i += 3) {
+      const [gx, gy] = engine.orderedPathCells[i];
+      const [nx, ny] = engine.orderedPathCells[i + 1];
+      const cx = (gx + 0.5) * CELL_PX;
+      const cy = (gy + 0.5) * CELL_PX;
+      const ang = Math.atan2(ny - gy, nx - gx);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      ctx.fillStyle = isDoodle ? 'rgba(25,28,36,0.7)' : `rgba(${ar}, ${ag}, ${ab}, 0.82)`;
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(-7, -7);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-7, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Spawn & Core pads painted cleanly on 2D map
+    if (engine.pathWaypoints.length > 0) {
+      const [sx, sy] = engine.pathWaypoints[0];
+      const scx = (sx + 0.5) * CELL_PX;
+      const scy = (sy + 0.5) * CELL_PX;
+      ctx.strokeStyle = isDoodle ? '#c92a35' : '#ff324b';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(scx, scy, 22, 0, Math.PI * 2); ctx.stroke();
+
+      const [ex, ey] = engine.pathWaypoints[engine.pathWaypoints.length - 1];
+      const ecx = (ex + 0.5) * CELL_PX;
+      const ecy = (ey + 0.5) * CELL_PX;
+      ctx.strokeStyle = isDoodle ? rgbToCss(DOODLE_INK) : `rgb(${ar}, ${ag}, ${ab})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(ecx, ecy, 25, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  // Outer crisp 2D frame border
+  ctx.strokeStyle = isDoodle ? rgbToCss(DOODLE_INK) : (isVillage ? '#3c6b22' : rgbToCss(age.ui_accent, 0.7));
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, W - 6, H - 6);
+
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(GRID_COLS / 4, GRID_ROWS / 4);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
-function buildVillageHouse3D() {
-  const g = new THREE.Group();
-  // Cobblestone foundation
-  const cobble = new THREE.Mesh(
-    new THREE.BoxGeometry(3.4, 1.3, 3.4),
-    new THREE.MeshStandardMaterial({ color: 0x7a7d84, roughness: 0.92 }),
-  );
-  cobble.position.y = 0.65;
-  cobble.castShadow = true;
-  cobble.receiveShadow = true;
-  g.add(cobble);
+/**
+ * Helper to create a 2.5D upright billboard sprite from a 2D canvas drawing function.
+ */
+function make25DSprite(sizePx, drawFn, worldW, worldH, shadowScale = 1.0) {
+  const canvas = document.createElement('canvas');
+  canvas.width = sizePx;
+  canvas.height = sizePx;
+  const ctx = canvas.getContext('2d');
+  drawFn(ctx, sizePx);
 
-  // Oak plank walls
-  const walls = new THREE.Mesh(
-    new THREE.BoxGeometry(3.1, 1.5, 3.1),
-    new THREE.MeshStandardMaterial({ color: 0xb9915a, roughness: 0.88 }),
-  );
-  walls.position.y = 2.05;
-  walls.castShadow = true;
-  walls.receiveShadow = true;
-  g.add(walls);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
 
-  // Corner oak logs
-  const logMat = new THREE.MeshStandardMaterial({ color: 0x6b4b2a, roughness: 0.92 });
-  for (const sx of [-1.55, 1.55]) {
-    for (const sz of [-1.55, 1.55]) {
-      const log = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.85, 0.45), logMat);
-      log.position.set(sx, 1.42, sz);
-      log.castShadow = true;
-      g.add(log);
-    }
+  const group = new THREE.Group();
+
+  if (shadowScale > 0) {
+    const shGeo = new THREE.CircleGeometry(worldW * 0.42 * shadowScale, 20);
+    shGeo.rotateX(-Math.PI / 2);
+    const shMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false });
+    const sh = new THREE.Mesh(shGeo, shMat);
+    sh.position.y = 0.02;
+    group.add(sh);
   }
 
-  // Stepped voxel pyramid roof
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x8f663c, roughness: 0.88 });
-  for (let i = 0; i < 4; i++) {
-    const w = 4.1 - i * 0.85;
-    const tier = new THREE.Mesh(new THREE.BoxGeometry(w, 0.48, w), roofMat);
-    tier.position.y = 3.0 + i * 0.46;
-    tier.castShadow = true;
-    g.add(tier);
-  }
-
-  // Glowing warm window & door
-  const winMat = new THREE.MeshStandardMaterial({ color: 0xffe488, emissive: 0xffb830, emissiveIntensity: 0.8 });
-  const win1 = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.65, 0.1), winMat);
-  win1.position.set(0, 2.1, 1.56);
-  g.add(win1);
-  const door = new THREE.Mesh(
-    new THREE.BoxGeometry(0.75, 1.25, 0.14),
-    new THREE.MeshStandardMaterial({ color: 0x5c3c22, roughness: 0.9 }),
-  );
-  door.position.set(0, 0.65, 1.7);
-  g.add(door);
-
-  return g;
+  const spMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  const sprite = new THREE.Sprite(spMat);
+  sprite.center.set(0.5, 0.08);
+  sprite.scale.set(worldW, worldH, 1);
+  sprite.position.y = 0.04;
+  group.add(sprite);
+  group.userData.sprite = sprite;
+  return group;
 }
 
-function buildCoreReactor3D(accentInt, isDoodle) {
-  const g = new THREE.Group();
-  const base = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.15, 1.38, 0.55, 8),
-    new THREE.MeshStandardMaterial({
-      color: isDoodle ? rgbToInt(DOODLE_PAPER) : 0x161d2b,
-      roughness: isDoodle ? 0.9 : 0.35,
-      metalness: isDoodle ? 0 : 0.7,
-    }),
-  );
-  base.position.y = 0.28;
-  base.castShadow = true;
-  g.add(base);
+function build25DCoreReactor(accentCss, isDoodle) {
+  return make25DSprite(192, (ctx, s) => {
+    const cx = s / 2;
+    // Pedestal
+    ctx.fillStyle = isDoodle ? '#f6f4ee' : '#1a2436';
+    ctx.strokeStyle = isDoodle ? '#191c24' : accentCss;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(cx, s * 0.78, 52, 22, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
 
-  const crystalMat = isDoodle
-    ? new THREE.MeshStandardMaterial({ color: rgbToInt(DOODLE_INK), roughness: 0.8 })
-    : new THREE.MeshStandardMaterial({
-      color: accentInt,
-      emissive: accentInt,
-      emissiveIntensity: 1.15,
-      roughness: 0.15,
-      metalness: 0.2,
-    });
+    // Glowing crystal spire
+    ctx.fillStyle = isDoodle ? '#191c24' : accentCss;
+    ctx.beginPath();
+    ctx.moveTo(cx, s * 0.12);
+    ctx.lineTo(cx + 32, s * 0.48);
+    ctx.lineTo(cx, s * 0.76);
+    ctx.lineTo(cx - 32, s * 0.48);
+    ctx.closePath();
+    ctx.fill();
 
-  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.72), crystalMat);
-  crystal.position.y = 1.65;
-  crystal.castShadow = true;
-  g.add(crystal);
+    // Inner highlight facet
+    ctx.fillStyle = isDoodle ? '#f6f4ee' : 'rgba(255,255,255,0.65)';
+    ctx.beginPath();
+    ctx.moveTo(cx, s * 0.18);
+    ctx.lineTo(cx + 14, s * 0.48);
+    ctx.lineTo(cx, s * 0.62);
+    ctx.lineTo(cx - 10, s * 0.48);
+    ctx.closePath();
+    ctx.fill();
 
-  const ringMat = new THREE.MeshBasicMaterial({ color: isDoodle ? rgbToInt(DOODLE_INK) : accentInt });
-  const r1 = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.06, 8, 28), ringMat);
-  r1.position.y = 1.65;
-  g.add(r1);
+    // Orbiting energy ring
+    ctx.strokeStyle = isDoodle ? '#191c24' : '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(cx, s * 0.48, 56, 18, -0.25, 0, Math.PI * 2);
+    ctx.stroke();
+  }, 3.6, 3.6, 1.1);
+}
 
-  const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.05, 8, 28), ringMat);
-  r2.position.y = 1.65;
-  r2.rotation.x = Math.PI / 2;
-  g.add(r2);
+function build25DVillageHouse() {
+  return make25DSprite(224, (ctx, s) => {
+    const cx = s / 2;
+    // Cobblestone base
+    ctx.fillStyle = '#7e818a';
+    ctx.strokeStyle = '#2d3038';
+    ctx.lineWidth = 5;
+    ctx.fillRect(cx - 62, s * 0.56, 124, 58);
+    ctx.strokeRect(cx - 62, s * 0.56, 124, 58);
 
-  g.userData = { crystal, r1, r2 };
-  return g;
+    // Oak plank upper wall
+    ctx.fillStyle = '#c49a60';
+    ctx.fillRect(cx - 56, s * 0.34, 112, 54);
+    ctx.strokeRect(cx - 56, s * 0.34, 112, 54);
+
+    // Corner oak beams
+    ctx.fillStyle = '#6f4c2b';
+    ctx.fillRect(cx - 62, s * 0.34, 16, 80);
+    ctx.fillRect(cx + 46, s * 0.34, 16, 80);
+
+    // Wooden door & glowing window
+    ctx.fillStyle = '#5c3c20';
+    ctx.fillRect(cx - 16, s * 0.62, 32, 52);
+    ctx.strokeRect(cx - 16, s * 0.62, 32, 52);
+    ctx.fillStyle = '#ffe27a';
+    ctx.fillRect(cx - 40, s * 0.42, 22, 20);
+    ctx.fillRect(cx + 18, s * 0.42, 22, 20);
+
+    // Pitched voxel roof
+    ctx.fillStyle = '#8f6238';
+    ctx.beginPath();
+    ctx.moveTo(cx - 76, s * 0.38);
+    ctx.lineTo(cx, s * 0.08);
+    ctx.lineTo(cx + 76, s * 0.38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Sunlit roof slope
+    ctx.fillStyle = '#ab7948';
+    ctx.beginPath();
+    ctx.moveTo(cx - 70, s * 0.36);
+    ctx.lineTo(cx, s * 0.12);
+    ctx.lineTo(cx, s * 0.36);
+    ctx.closePath();
+    ctx.fill();
+  }, 4.8, 4.8, 1.15);
+}
+
+function build25DProp(mode, ageIndex, idx, accentCss) {
+  return make25DSprite(128, (ctx, s) => {
+    const cx = s / 2;
+    if (mode === 'VILLAGE') {
+      // 2.5D Minecraft Oak Tree
+      ctx.fillStyle = '#6b4928';
+      ctx.strokeStyle = '#2d1e10';
+      ctx.lineWidth = 4;
+      ctx.fillRect(cx - 12, s * 0.56, 24, 46);
+      ctx.strokeRect(cx - 12, s * 0.56, 24, 46);
+      ctx.fillStyle = '#3f8f2d';
+      ctx.fillRect(cx - 38, s * 0.16, 76, 48);
+      ctx.strokeRect(cx - 38, s * 0.16, 76, 48);
+      ctx.fillStyle = '#53ad3d';
+      ctx.fillRect(cx - 30, s * 0.22, 28, 22);
+    } else if (mode === 'DOODLE') {
+      // Sketchy paper doodle icon
+      ctx.fillStyle = '#f6f4ee';
+      ctx.strokeStyle = '#191c24';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      if (idx % 2 === 0) {
+        ctx.moveTo(cx, s * 0.18);
+        ctx.lineTo(cx + 30, s * 0.82);
+        ctx.lineTo(cx - 30, s * 0.82);
+      } else {
+        ctx.rect(cx - 24, s * 0.28, 48, 52);
+      }
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    } else if (ageIndex <= 2) {
+      // Layered 2.5D Pine Tree
+      ctx.fillStyle = '#5c3c24';
+      ctx.fillRect(cx - 8, s * 0.68, 16, 28);
+      ctx.fillStyle = ageIndex === 1 ? '#5b7d4a' : '#2e5c3c';
+      ctx.strokeStyle = '#14261a';
+      ctx.lineWidth = 3;
+      for (let t = 0; t < 2; t++) {
+        const y = s * (0.22 + t * 0.22);
+        const w = 28 + t * 12;
+        ctx.beginPath();
+        ctx.moveTo(cx, y - 16);
+        ctx.lineTo(cx + w, y + 32);
+        ctx.lineTo(cx - w, y + 32);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      }
+    } else {
+      // Sci-fi / Mystic 2.5D Obelisk Pylon
+      ctx.fillStyle = '#172033';
+      ctx.strokeStyle = accentCss;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx - 18, s * 0.86);
+      ctx.lineTo(cx - 12, s * 0.22);
+      ctx.lineTo(cx, s * 0.10);
+      ctx.lineTo(cx + 12, s * 0.22);
+      ctx.lineTo(cx + 18, s * 0.86);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = accentCss;
+      ctx.fillRect(cx - 4, s * 0.30, 8, 36);
+    }
+  }, 2.4, 2.4, 0.85);
 }
 
 export function buildTerrainGroup(engine) {
@@ -178,177 +485,45 @@ export function buildTerrainGroup(engine) {
   const mode = engine.gameMode;
   const isDoodle = mode === 'DOODLE';
   const isVillage = mode === 'VILLAGE';
-  const accentInt = rgbToInt(age.ui_accent);
+  const accentCss = rgbToCss(age.ui_accent);
 
-  // Main battlefield slab
-  const groundTex = createGroundTexture(age, mode);
-  const slabGeo = new THREE.BoxGeometry(WORLD_WIDTH + 2.4, 1.4, WORLD_HEIGHT + 2.4);
-  const slabMat = new THREE.MeshStandardMaterial({
-    map: groundTex,
-    roughness: isDoodle ? 0.95 : (isVillage ? 0.88 : 0.72),
-    metalness: isDoodle || isVillage ? 0.0 : 0.18,
-  });
-  const slab = new THREE.Mesh(slabGeo, slabMat);
-  slab.position.y = -0.7;
-  slab.receiveShadow = true;
-  group.add(slab);
+  // Pure flat 2D battlefield plane (y = 0)
+  const bgTex = create2DBattlefieldCanvas(engine);
+  const planeGeo = new THREE.PlaneGeometry(WORLD_WIDTH, WORLD_HEIGHT);
+  planeGeo.rotateX(-Math.PI / 2);
+  const planeMat = new THREE.MeshBasicMaterial({ map: bgTex });
+  const groundPlane = new THREE.Mesh(planeGeo, planeMat);
+  groundPlane.position.y = 0;
+  group.add(groundPlane);
 
-  // Outer sleek frame border
-  const borderCol = isDoodle ? rgbToInt(DOODLE_INK) : (isVillage ? 0x4b7c2c : accentInt);
-  const borderFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(WORLD_WIDTH + 3.0, 0.35, WORLD_HEIGHT + 3.0),
-    new THREE.MeshStandardMaterial({
-      color: isDoodle ? 0x2b303a : 0x101724,
-      emissive: isDoodle || isVillage ? 0x000000 : borderCol,
-      emissiveIntensity: 0.25,
-      roughness: 0.6,
-      metalness: 0.5,
-    }),
-  );
-  borderFrame.position.y = -0.85;
-  group.add(borderFrame);
-
-  // Build 3D path tiles
-  if (!isVillage) {
-    const pathCol = rgbToInt(age.path_color);
-    const pathMat = new THREE.MeshStandardMaterial({
-      color: isDoodle ? 0xeae5d9 : pathCol,
-      roughness: isDoodle ? 0.92 : 0.65,
-      metalness: isDoodle ? 0.0 : 0.25,
-    });
-    const edgeMat = new THREE.MeshBasicMaterial({
-      color: isDoodle ? rgbToInt(DOODLE_INK) : accentInt,
-      transparent: true,
-      opacity: isDoodle ? 0.85 : 0.55,
-    });
-
-    const tileGeo = new THREE.BoxGeometry(CELL_WORLD * 0.96, 0.12, CELL_WORLD * 0.96);
-    const chevronGeo = new THREE.ConeGeometry(0.24, 0.45, 3);
-    chevronGeo.rotateX(Math.PI / 2);
-
-    for (let i = 0; i < engine.orderedPathCells.length; i++) {
-      const [gx, gy] = engine.orderedPathCells[i];
-      const pos = gridToWorld(gx, gy, 0.04);
-      const tile = new THREE.Mesh(tileGeo, pathMat);
-      tile.position.set(pos.x, pos.y, pos.z);
-      tile.receiveShadow = true;
-      if (isDoodle) {
-        const edges = new THREE.EdgesGeometry(tileGeo);
-        tile.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x191c24 })));
-      }
-      group.add(tile);
-
-      // Direction chevron every 3rd path cell
-      if (i % 3 === 1 && i < engine.orderedPathCells.length - 1) {
-        const [nx, ny] = engine.orderedPathCells[i + 1];
-        const chev = new THREE.Mesh(chevronGeo, edgeMat);
-        chev.position.set(pos.x, 0.13, pos.z);
-        chev.rotation.y = Math.atan2(nx - gx, ny - gy);
-        group.add(chev);
-      }
-    }
-
-    // Spawn Portal at first waypoint
-    if (engine.pathWaypoints.length > 0) {
-      const [sx, sy] = engine.pathWaypoints[0];
-      const sp = gridToWorld(sx, sy, 0.1);
-      const portal = new THREE.Mesh(
-        new THREE.TorusGeometry(0.9, 0.12, 8, 20),
-        new THREE.MeshBasicMaterial({ color: isDoodle ? 0xd22d37 : 0xff324b }),
-      );
-      portal.position.set(sp.x, 1.15, sp.z);
-      portal.rotation.y = Math.PI / 2;
-      group.add(portal);
-      group.userData.spawnPortal = portal;
-    }
-
-    // Core Reactor at last waypoint
-    if (engine.pathWaypoints.length > 0) {
-      const [ex, ey] = engine.pathWaypoints[engine.pathWaypoints.length - 1];
-      const ep = gridToWorld(ex, ey, 0.08);
-      const reactor = buildCoreReactor3D(accentInt, isDoodle);
-      reactor.position.set(ep.x, ep.y, ep.z);
-      group.add(reactor);
-      group.userData.reactor = reactor;
-    }
-  } else {
-    // Minecraft Plains Village: radial dirt paths + center house
-    const dirtMat = new THREE.MeshStandardMaterial({ color: 0xb88c4e, roughness: 0.92 });
-    const dirtGeo = new THREE.BoxGeometry(CELL_WORLD * 0.96, 0.08, CELL_WORLD * 0.96);
-    for (let x = 0; x < GRID_COLS; x++) {
-      const p = gridToWorld(x, 9, 0.02);
-      const t = new THREE.Mesh(dirtGeo, dirtMat);
-      t.position.set(p.x, p.y, p.z);
-      t.receiveShadow = true;
-      group.add(t);
-    }
-    for (let y = 0; y < GRID_ROWS; y++) {
-      const p = gridToWorld(11, y, 0.02);
-      const t = new THREE.Mesh(dirtGeo, dirtMat);
-      t.position.set(p.x, p.y, p.z);
-      t.receiveShadow = true;
-      group.add(t);
-    }
-    const hp = gridToWorld(11, 9, 0.05);
-    const house = buildVillageHouse3D();
-    house.position.set(hp.x, hp.y, hp.z);
+  // 2.5D Core Reactor OR 2.5D Village House standing upright on the 2D ground
+  if (isVillage) {
+    const hp = gridToWorld(11, 9, 0);
+    const house = build25DVillageHouse();
+    house.position.set(hp.x, 0, hp.z);
     group.add(house);
     group.userData.villageHouse = house;
+  } else if (engine.pathWaypoints.length > 0) {
+    const [ex, ey] = engine.pathWaypoints[engine.pathWaypoints.length - 1];
+    const ep = gridToWorld(ex, ey, 0);
+    const reactor = build25DCoreReactor(accentCss, isDoodle);
+    reactor.position.set(ep.x, 0, ep.z);
+    group.add(reactor);
+    group.userData.reactor = reactor;
   }
 
-  // Decorative perimeter props outside the playable grid (never obstructs placement!)
-  const propCount = 26;
-  for (let i = 0; i < propCount; i++) {
+  // 2.5D perimeter decorative standees framing the 2D board
+  for (let i = 0; i < 18; i++) {
     const side = i % 4;
+    const t = ((i * 43 + 11) % 100) / 100;
     let wx, wz;
-    const t = ((i * 37) % 100) / 100;
-    if (side === 0) { wx = (t - 0.5) * (WORLD_WIDTH + 6); wz = -(WORLD_HEIGHT / 2 + 2.6 + (i % 3) * 1.4); }
-    else if (side === 1) { wx = (t - 0.5) * (WORLD_WIDTH + 6); wz = WORLD_HEIGHT / 2 + 2.6 + (i % 3) * 1.4; }
-    else if (side === 2) { wx = -(WORLD_WIDTH / 2 + 2.6 + (i % 3) * 1.4); wz = (t - 0.5) * (WORLD_HEIGHT + 4); }
-    else { wx = WORLD_WIDTH / 2 + 2.6 + (i % 3) * 1.4; wz = (t - 0.5) * (WORLD_HEIGHT + 4); }
+    if (side === 0) { wx = (t - 0.5) * (WORLD_WIDTH + 3); wz = -(WORLD_HEIGHT / 2 + 1.5); }
+    else if (side === 1) { wx = (t - 0.5) * (WORLD_WIDTH + 3); wz = WORLD_HEIGHT / 2 + 1.5; }
+    else if (side === 2) { wx = -(WORLD_WIDTH / 2 + 1.6); wz = (t - 0.5) * (WORLD_HEIGHT + 2); }
+    else { wx = WORLD_WIDTH / 2 + 1.6; wz = (t - 0.5) * (WORLD_HEIGHT + 2); }
 
-    const prop = new THREE.Group();
-    prop.position.set(wx, -0.3, wz);
-
-    if (isVillage) {
-      // Voxel Minecraft Oak Tree
-      const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.0, 0.7), new THREE.MeshStandardMaterial({ color: 0x6b4b2a, roughness: 0.9 }));
-      trunk.position.y = 1.0;
-      const leaves = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.8, 2.1), new THREE.MeshStandardMaterial({ color: 0x3b8c2a, roughness: 0.9 }));
-      leaves.position.y = 2.5;
-      prop.add(trunk, leaves);
-    } else if (isDoodle) {
-      // Sketchy geometric polyhedra doodles in margins
-      const shape = new THREE.Mesh(
-        i % 2 === 0 ? new THREE.OctahedronGeometry(0.9) : new THREE.BoxGeometry(1.1, 1.1, 1.1),
-        new THREE.MeshStandardMaterial({ color: rgbToInt(DOODLE_PAPER), roughness: 0.95 }),
-      );
-      shape.position.y = 0.8;
-      shape.rotation.set(i, i * 0.7, 0);
-      shape.add(new THREE.LineSegments(new THREE.EdgesGeometry(shape.geometry), new THREE.LineBasicMaterial({ color: 0x191c24 })));
-      prop.add(shape);
-    } else if (engine.ageIndex <= 2) {
-      // Pine tree / monolith rock
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.0, 6), new THREE.MeshStandardMaterial({ color: 0x5c3c24 }));
-      trunk.position.y = 0.5;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.4, 6), new THREE.MeshStandardMaterial({ color: engine.ageIndex === 1 ? 0x557748 : 0x2d5438, flatShading: true }));
-      cone.position.y = 1.9;
-      prop.add(trunk, cone);
-    } else {
-      // Sci-fi / Mystic monolith pylon
-      const h = 1.8 + (i % 4) * 0.9;
-      const pylon = new THREE.Mesh(
-        new THREE.BoxGeometry(0.9, h, 0.9),
-        new THREE.MeshStandardMaterial({ color: 0x141b2a, roughness: 0.4, metalness: 0.7 }),
-      );
-      pylon.position.y = h / 2;
-      const cap = new THREE.Mesh(
-        new THREE.BoxGeometry(0.96, 0.22, 0.96),
-        new THREE.MeshBasicMaterial({ color: accentInt }),
-      );
-      cap.position.y = h - 0.15;
-      prop.add(pylon, cap);
-    }
+    const prop = build25DProp(mode, engine.ageIndex, i, accentCss);
+    prop.position.set(wx, 0, wz);
     group.add(prop);
   }
 
