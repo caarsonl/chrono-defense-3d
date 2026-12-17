@@ -54,7 +54,7 @@ export class Particle {
 }
 
 export class GroundHazard {
-  constructor(x, y, radius, damagePerSec, duration = 80, color = NEON_ORANGE, slow = 0.0, role = 'Burn') {
+  constructor(x, y, radius, damagePerSec, duration = 80, color = NEON_ORANGE, slow = 0.0, role = 'Burn', sourceTower = null) {
     this.id = nextId();
     this.x = x;
     this.y = y;
@@ -65,9 +65,10 @@ export class GroundHazard {
     this.color = color;
     this.slow = slow;
     this.role = role;
+    this.sourceTower = sourceTower;
   }
 
-  update(enemies, speedMult = 1.0, augments = null, floats = null, particles = null, anomaly = null) {
+  update(enemies, speedMult = 1.0, augments = null, floats = null, particles = null, anomaly = null, shocks = null, soundMgr = null) {
     this.life -= speedMult;
     const dmg = (this.dps / 60.0) * speedMult;
     const dtype = this.role.includes('Slag')
@@ -78,9 +79,17 @@ export class GroundHazard {
 
     for (const e of enemies) {
       if (!e.dead && !e.isFlying && Math.hypot(e.x - this.x, e.y - this.y) <= this.radius) {
-        e.takeDamage(dmg, dtype, null, particles, augments, floats, anomaly);
+        const wasDead = e.dead;
+        const dealt = e.takeDamage(dmg, dtype, null, particles, augments, floats, anomaly, {
+          enemies,
+          shocks,
+          soundMgr,
+          sourceTower: this.sourceTower,
+        });
+        if (this.sourceTower && dealt) this.sourceTower.totalDamageDealt += dealt;
+        if (!wasDead && e.dead && this.sourceTower && !e.killedBy) e.killedBy = this.sourceTower;
         if (this.slow > 0) {
-          e.applyChill(25, this.slow);
+          e.applyChill(25, this.slow, anomaly);
         }
       }
     }
@@ -114,7 +123,7 @@ export class AutonomousDrone {
     this.cooldown = 0;
   }
 
-  update(enemies, projectiles, soundMgr, speedMult = 1.0, augments = null, anomaly = null) {
+  update(enemies, projectiles, soundMgr, speedMult = 1.0, augments = null, anomaly = null, lightningArcs = null) {
     this.ang += 0.05 * speedMult;
     this.x = this.parent.x + Math.cos(this.ang) * 28;
     this.y = this.parent.y + Math.sin(this.ang) * 28;
@@ -140,6 +149,7 @@ export class AutonomousDrone {
             augments,
             null,
             anomaly,
+            lightningArcs,
           ));
           soundMgr.play(sfx);
           break;
@@ -150,7 +160,7 @@ export class AutonomousDrone {
 }
 
 export class Projectile {
-  constructor(x, y, target, spec, soundMgr, augments = null, hazardsList = null, anomaly = null) {
+  constructor(x, y, target, spec, soundMgr, augments = null, hazardsList = null, anomaly = null, lightningArcs = null) {
     this.id = nextId();
     this.x = x;
     this.y = y;
@@ -161,16 +171,24 @@ export class Projectile {
     this.slow = spec.slow ?? 0.0;
     this.color = spec.color || WHITE;
     this.role = spec.role || 'Standard';
-    this.hasHazard = Boolean(spec.hasHazard) || ['Burn', 'Caustic', 'Acid', 'Slag', 'Napalm', 'Slow'].includes(this.role);
     this.sfx = spec.sfx || '';
-    this.speed = 13.0;
+    this.sourceTower = spec.sourceTower || null;
+    this.isDoodle = Boolean(spec.isDoodle) || Boolean(this.sourceTower?.isDoodle);
+    this.isVortex = this.role === 'Vortex' || Boolean(spec.isVortex);
+    this.isShock = Boolean(spec.isShock) || this.role === 'Shock' || this.sfx === 'tesla_zap';
+    this.isSonic = Boolean(spec.isSonic) || this.role === 'Sonic';
+    this.isEmp = Boolean(spec.isEmp) || this.role === 'Disrupt' || this.sfx.includes('emp');
+    this.chainJumps = spec.chainJumps ?? (this.isShock
+      ? ((this.sourceTower?.key === 'archangel_spire' || (this.sourceTower?.traits && 'archangel_spire' in this.sourceTower.traits)) ? 5 : 3)
+      : 0);
+    this.hasHazard = Boolean(spec.hasHazard) || ['Burn', 'Caustic', 'Acid', 'Slag', 'Napalm', 'Slow', 'Steam'].includes(this.role);
+    this.speed = this.isShock ? 16.0 : 13.0;
     this.dead = false;
     this.augments = augments || {};
     this.hazardsList = hazardsList;
     this.anomaly = anomaly;
-    this.sourceTower = spec.sourceTower || null;
-    this.isDoodle = Boolean(spec.isDoodle) || Boolean(this.sourceTower?.isDoodle);
-    this.isVortex = this.role === 'Vortex';
+    this.soundMgr = soundMgr || null;
+    this.lightningArcs = lightningArcs || spec.lightningArcs || null;
     this.arrived = false;
     this.lifetime = this.isVortex ? 140 : 999;
     this.hitEnemies = new Set();
@@ -209,18 +227,105 @@ export class Projectile {
   }
 
   getDmgType() {
-    if (this.role === 'Disrupt' || this.sfx.includes('emp')) return 'emp';
+    if (this.isEmp) return 'emp';
     if (this.isVortex) return 'singularity';
-    if (['Burn', 'Napalm', 'Solar'].includes(this.role)) return 'thermal';
+    if (['Burn', 'Napalm', 'Solar', 'Steam'].includes(this.role)) return 'thermal';
     if (this.role === 'Slag') return 'slag';
     if (['Acid', 'Caustic'].includes(this.role)) return 'acid';
-    if (['Shock', 'tesla_zap'].includes(this.role)) return 'shock';
+    if (this.isShock) return 'shock';
+    if (this.isSonic) return 'sonic';
     if (['Arcane', 'Energy', 'Melter', 'Laser'].includes(this.role)) return 'energy';
     return this.splash > 0 ? 'splash' : 'kinetic';
   }
 
-  update(enemies, particles, speedMult = 1.0, floats = null) {
+  _applyHit(victim, dmgAmount, dtype, hitPos, enemies, particles, floats, shocks, soundMgr, mult = 1.0) {
+    if (!victim || victim.dead) return;
+    const wasDead = victim.dead;
+    const dealt = victim.takeDamage(dmgAmount, dtype, hitPos, particles, this.augments, floats, this.anomaly, {
+      enemies,
+      shocks,
+      soundMgr,
+      sourceTower: this.sourceTower,
+    });
+    if (this.sourceTower && dealt) this.sourceTower.totalDamageDealt += dealt;
+    if (!wasDead && victim.dead && this.sourceTower && !victim.killedBy) {
+      victim.killedBy = this.sourceTower;
+    }
+    if (this.slow > 0) {
+      victim.applyChill(Math.floor(60 * mult), this.slow, this.anomaly);
+    }
+    if (this.isSonic) {
+      victim.applyStun(Math.max(10, Math.round(35 * mult)), floats);
+    }
+    if (this.isEmp && dtype !== 'emp') {
+      victim.applyEmpDisrupt(120, floats);
+    }
+  }
+
+  _triggerChainLightning(primaryVictim, enemies, particles, floats, lightningArcs, soundMgr, shocks) {
+    if (!this.isShock || this.chainJumps <= 0 || !primaryVictim) return;
+    const arcs = lightningArcs || this.lightningArcs;
+    const sfxMgr = soundMgr || this.soundMgr;
+    const arcColor = this.isDoodle ? DOODLE_INK : (this.color || CYAN);
+
+    if (arcs && this.sourceTower) {
+      arcs.push({
+        id: nextId(),
+        x1: this.sourceTower.x,
+        y1: this.sourceTower.y,
+        x2: primaryVictim.x,
+        y2: primaryVictim.y,
+        color: arcColor,
+        life: 14,
+        maxLife: 14,
+      });
+    }
+
+    const visited = new Set([primaryVictim]);
+    let curr = primaryVictim;
+    let chainDmg = this.damage;
+
+    for (let j = 0; j < this.chainJumps; j++) {
+      let best = null;
+      let bestDist = 125;
+      for (const e of enemies) {
+        if (!e.dead && !e.reachedGoal && !visited.has(e)) {
+          const d = Math.hypot(e.x - curr.x, e.y - curr.y);
+          if (d <= bestDist) {
+            bestDist = d;
+            best = e;
+          }
+        }
+      }
+      if (!best) break;
+      visited.add(best);
+      chainDmg *= 0.80;
+      const mult = Math.pow(0.80, j + 1);
+      this._applyHit(best, chainDmg, 'shock', [best.x, best.y], enemies, particles, floats, shocks, sfxMgr, mult);
+      if (arcs) {
+        arcs.push({
+          id: nextId(),
+          x1: curr.x,
+          y1: curr.y,
+          x2: best.x,
+          y2: best.y,
+          color: arcColor,
+          life: 14,
+          maxLife: 14,
+        });
+      }
+      curr = best;
+    }
+
+    if (sfxMgr && typeof sfxMgr.play === 'function') {
+      sfxMgr.play('chain_lightning');
+    }
+  }
+
+  update(enemies, particles, speedMult = 1.0, floats = null, lightningArcs = null, soundMgr = null, shocks = null) {
     const eff = this.speed * speedMult;
+    const arcs = lightningArcs || this.lightningArcs;
+    const sfxMgr = soundMgr || this.soundMgr;
 
     // 1. Vortex / Singularity
     if (this.isVortex) {
@@ -238,6 +343,7 @@ export class Projectile {
         }
       } else {
         this.lifetime -= speedMult;
+        const tickDmg = Math.max(0.8, this.damage * 0.007) * speedMult;
         for (const e of enemies) {
           if (!e.dead) {
             const d = Math.hypot(e.x - this.x, e.y - this.y);
@@ -245,8 +351,15 @@ export class Projectile {
               const pull = (1.0 - d / 130.0) * 2.4 * speedMult;
               e.x += ((this.x - e.x) / Math.max(0.1, d)) * pull;
               e.y += ((this.y - e.y) / Math.max(0.1, d)) * pull;
-              const dealt = e.takeDamage(0.8 * speedMult, 'singularity', null, particles, this.augments, floats, this.anomaly);
+              const wasDead = e.dead;
+              const dealt = e.takeDamage(tickDmg, 'singularity', null, particles, this.augments, floats, this.anomaly, {
+                enemies,
+                shocks,
+                soundMgr: sfxMgr,
+                sourceTower: this.sourceTower,
+              });
               if (this.sourceTower && dealt) this.sourceTower.totalDamageDealt += dealt;
+              if (!wasDead && e.dead && this.sourceTower && !e.killedBy) e.killedBy = this.sourceTower;
             }
           }
         }
@@ -278,9 +391,10 @@ export class Projectile {
           if (Math.hypot(e.x - cx, e.y - cy) <= e.size + 12) {
             this.hitEnemies.add(e);
             const actualDmg = this.damage * this.currentDmgMult;
-            const dealt = e.takeDamage(actualDmg, this.getDmgType(), [cx, cy], particles, this.augments, floats, this.anomaly);
-            if (this.sourceTower && dealt) this.sourceTower.totalDamageDealt += dealt;
-            if (this.slow > 0) e.applyChill(Math.floor(60 * this.currentDmgMult), this.slow);
+            this._applyHit(e, actualDmg, this.getDmgType(), [cx, cy], enemies, particles, floats, shocks, sfxMgr, this.currentDmgMult);
+            if (this.isShock && this.hitEnemies.size === 1) {
+              this._triggerChainLightning(e, enemies, particles, floats, arcs, sfxMgr, shocks);
+            }
 
             this.currentDmgMult = Math.max(0.30, this.currentDmgMult * this.pierceFalloff);
             this.pierceLeft -= 1;
@@ -357,9 +471,8 @@ export class Projectile {
       }
       if (intercepted) {
         this.dead = true;
-        const dealt = intercepted.takeDamage(this.damage, this.getDmgType(), [this.x, this.y], particles, this.augments, floats, this.anomaly);
-        if (this.sourceTower && dealt) this.sourceTower.totalDamageDealt += dealt;
-        if (this.slow > 0) intercepted.applyChill(60, this.slow);
+        this._applyHit(intercepted, this.damage, this.getDmgType(), [this.x, this.y], enemies, particles, floats, shocks, sfxMgr, 1.0);
+        this._triggerChainLightning(intercepted, enemies, particles, floats, arcs, sfxMgr, shocks);
         return;
       }
     }
@@ -369,12 +482,21 @@ export class Projectile {
       const dtype = this.getDmgType();
 
       if (this.splash > 0) {
+        let primaryVictim = this.target && !this.target.dead ? this.target : null;
+        if (this.isSonic && shocks && shocks.length < 16) {
+          shocks.push(new ShockRing(this.x, this.y, this.splash, this.isDoodle ? DOODLE_INK : GOLD, 4.0, 2));
+        }
+        if (this.isEmp && shocks && shocks.length < 16) {
+          shocks.push(new ShockRing(this.x, this.y, this.splash, this.isDoodle ? DOODLE_INK : SHIELD_BLUE, 4.5, 2));
+        }
         for (const e of enemies) {
           if (!e.dead && Math.hypot(e.x - this.x, e.y - this.y) <= this.splash) {
-            const dealt = e.takeDamage(this.damage, dtype, [this.x, this.y], particles, this.augments, floats, this.anomaly);
-            if (this.sourceTower && dealt) this.sourceTower.totalDamageDealt += dealt;
-            if (this.slow > 0) e.applyChill(60, this.slow);
+            if (!primaryVictim) primaryVictim = e;
+            this._applyHit(e, this.damage, dtype, [this.x, this.y], enemies, particles, floats, shocks, sfxMgr, 1.0);
           }
+        }
+        if (this.isShock && primaryVictim) {
+          this._triggerChainLightning(primaryVictim, enemies, particles, floats, arcs, sfxMgr, shocks);
         }
         if (this.hazardsList && this.hasHazard) {
           const hc = this.isDoodle
@@ -387,7 +509,11 @@ export class Projectile {
           let dur = 80;
           if (this.anomaly === 'SOLAR_FLARE' && (this.role === 'Burn' || this.role === 'Napalm')) dur = 112;
           if ((this.anomaly === 'GRAVITY_FLUX' || this.anomaly === 'COFFEE_RINGS') && this.slow > 0) dur = 108;
-          this.hazardsList.push(new GroundHazard(this.x, this.y, Math.floor(this.splash * 0.7), this.damage * 0.4, dur, hc, this.slow, this.role));
+          const hazDps = Math.max(10, this.damage * 0.45);
+          if (this.hazardsList.length > 26) {
+            this.hazardsList.splice(0, this.hazardsList.length - 20);
+          }
+          this.hazardsList.push(new GroundHazard(this.x, this.y, Math.floor(this.splash * 0.7), hazDps, dur, hc, this.slow, this.role, this.sourceTower));
         }
       } else {
         let victim = this.target && !this.target.dead ? this.target : null;
@@ -401,9 +527,8 @@ export class Projectile {
           }
         }
         if (victim && !victim.dead) {
-          const dealt = victim.takeDamage(this.damage, dtype, [this.x, this.y], particles, this.augments, floats, this.anomaly);
-          if (this.sourceTower && dealt) this.sourceTower.totalDamageDealt += dealt;
-          if (this.slow > 0) victim.applyChill(60, this.slow);
+          this._applyHit(victim, this.damage, dtype, [this.x, this.y], enemies, particles, floats, shocks, sfxMgr, 1.0);
+          this._triggerChainLightning(victim, enemies, particles, floats, arcs, sfxMgr, shocks);
         }
       }
     }
@@ -411,13 +536,13 @@ export class Projectile {
 }
 
 export class Enemy {
-  constructor(path, spec, wave, eraIdx, loopCount = 0, mutation = null, isChild = false) {
+  constructor(path, spec, wave, eraIdx, loopCount = 0, mutation = null, isChild = false, hpMult = 1.0) {
     this.id = nextId();
     this.isFlying = Boolean(spec.is_flying);
     this.path = path;
     this.name = spec.name;
     this.spec = spec;
-    const scale = (1.0 + (wave - 1) * 0.15) * Math.pow(1.12, eraIdx) * Math.pow(1.50, loopCount) * (isChild ? 0.45 : 1.0);
+    const scale = (1.0 + (wave - 1) * 0.15) * Math.pow(1.12, eraIdx) * Math.pow(1.50, loopCount) * (isChild ? 0.45 : 1.0) * hpMult;
     this.maxHp = Math.max(10, Math.floor(spec.hp * scale));
     this.hp = this.maxHp;
     this.maxShield = Math.floor((spec.shield || 0) * scale);
@@ -439,11 +564,14 @@ export class Enemy {
     this.slowTimer = 0;
     this.slowFactor = 0;
     this.corrodeTimer = 0;
+    this.stunTimer = 0;
+    this.empDisruptTimer = 0;
     this.shatterCooldown = 0;
     this.regenCooldown = 0;
     this.phased = false;
     this.reachedGoal = false;
     this.dead = false;
+    this.killedBy = null;
     this.angle = 0;
     this.animTick = Math.random() * 100;
     this.bossTimer = 180;
@@ -458,10 +586,15 @@ export class Enemy {
     this.staggerTimer = 0;
     this.apocalypseTriggered = false;
     this.hitFlash = 0;
+
+    this._bossStunCount = 0;
+    this._naniteStaggerCd = 0;
+    this._pendingShatter = null;
   }
 
-  takeDamage(amount, dtype = 'normal', bulletPos = null, particleList = null, augments = null, floatList = null, anomaly = null) {
+  takeDamage(amount, dtype = 'normal', bulletPos = null, particleList = null, augments = null, floatList = null, anomaly = null, extra = null) {
     augments = augments || {};
+    const wasDead = this.dead;
     const wasChilled = this.slowTimer > 0;
     this.regenCooldown = 120;
     this.hitFlash = 5;
@@ -471,19 +604,48 @@ export class Enemy {
     if (anomaly === 'SOLAR_FLARE' && ['thermal', 'burn', 'fire', 'napalm', 'slag'].includes(dtype)) {
       amount *= 1.60;
     }
-    if (anomaly === 'RED_CORRECTION' && dtype === 'kinetic') {
-      amount *= 1.35;
+    if (anomaly === 'RED_CORRECTION') {
+      if (dtype === 'kinetic') amount *= 1.35;
+      if (this.isBoss || this.isElite || this.staggered || this.charging) {
+        amount *= 1.25;
+        if (this.charging) {
+          this.chargeDmgTaken += amount * 0.25;
+        }
+      }
     }
 
     if (wasChilled && ['thermal', 'burn', 'fire', 'napalm', 'slag'].includes(dtype) && this.shatterCooldown <= 0) {
       const chunk = Math.min(this.maxHp * (this.isBoss ? 0.008 : 0.03), amount * 2.0);
       amount = amount * 1.6 + chunk;
       this.slowTimer = 0;
-      this.shatterCooldown = 45.0;
+      this.shatterCooldown = anomaly === 'CRYO_MIST' ? 22.5 : 45.0;
       if (floatList) floatList.push(new FloatingText('SHATTER!', this.x, this.y - 12, CYAN));
       if (particleList) {
         for (let i = 0; i < 5; i++) {
           particleList.push(new Particle(this.x, this.y, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, CYAN, 18, 3));
+        }
+      }
+      if (extra?.soundMgr && typeof extra.soundMgr.play === 'function') {
+        extra.soundMgr.play('shatter');
+      }
+      if (anomaly === 'CRYO_MIST') {
+        const splashDmg = Math.max(12, Math.round(amount * 0.55));
+        if (extra?.enemies) {
+          if (extra.shocks && extra.shocks.length < 16) {
+            extra.shocks.push(new ShockRing(this.x, this.y, 70, CYAN, 5.0, 2));
+          }
+          for (const other of extra.enemies) {
+            if (other !== this && !other.dead && Math.hypot(other.x - this.x, other.y - this.y) <= 70) {
+              const oWasDead = other.dead;
+              const oDealt = other.takeDamage(splashDmg, 'splash', [other.x, other.y], particleList, augments, floatList, anomaly, {
+                sourceTower: extra.sourceTower || null,
+              });
+              if (extra.sourceTower && oDealt) extra.sourceTower.totalDamageDealt += oDealt;
+              if (!oWasDead && other.dead && extra.sourceTower && !other.killedBy) other.killedBy = extra.sourceTower;
+            }
+          }
+        } else {
+          this._pendingShatter = { x: this.x, y: this.y, dmg: splashDmg, sourceTower: extra?.sourceTower || null };
         }
       }
     }
@@ -493,6 +655,10 @@ export class Enemy {
         floatList.push(new FloatingText('CORRODED!', this.x, this.y - 12, NEON_GREEN));
       }
       this.corrodeTimer = anomaly === 'NANITE_FOG' ? 240 : 140;
+      if (anomaly === 'NANITE_FOG' && this.armor > 0 && this._naniteStaggerCd <= 0) {
+        this.applyStun(10, floatList);
+        this._naniteStaggerCd = 45;
+      }
     }
     if (this.corrodeTimer > 0 && dtype === 'kinetic') amount *= 1.30;
     if (augments.cryo_catalyst && wasChilled) amount *= 1.0 + 0.40 * augments.cryo_catalyst;
@@ -503,7 +669,10 @@ export class Enemy {
       particleList.push(new Particle(bulletPos[0], bulletPos[1], (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, pCol, 10, 2));
     }
 
-    if (dtype === 'emp' || dtype === 'singularity') {
+    if (dtype === 'emp') {
+      this.shield = 0;
+      this.applyEmpDisrupt(120, floatList);
+    } else if (dtype === 'singularity') {
       this.shield = 0;
     } else if (this.shield > 0) {
       if (this.shield >= amount) {
@@ -535,28 +704,75 @@ export class Enemy {
 
     if (this.mutation === 'PHASER' && !this.phased && this.hp <= this.maxHp * 0.5) {
       this.phased = true;
-      this.pathIdx = Math.min(this.path.length - 2, this.pathIdx + 2);
-      this.x = this.path[this.pathIdx][0];
-      this.y = this.path[this.pathIdx][1];
+      if (this.path.length === 2) {
+        const [gx, gy] = this.path[1];
+        this.x += (gx - this.x) * 0.28;
+        this.y += (gy - this.y) * 0.28;
+        const segDist = Math.hypot(gx - this.x, gy - this.y);
+        this.progressDist = Math.max(0.0, 1000.0 - segDist);
+      } else {
+        this.pathIdx = Math.min(this.path.length - 2, this.pathIdx + 2);
+        this.x = this.path[this.pathIdx][0];
+        this.y = this.path[this.pathIdx][1];
+        this.progressDist = this.pathIdx * 1000.0;
+      }
       if (floatList) floatList.push(new FloatingText('PHASE WARP!', this.x, this.y - 14, PURPLE));
     }
 
-    if (this.hp <= 0) this.dead = true;
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.dead = true;
+      if (!wasDead && extra?.sourceTower && !this.killedBy) {
+        this.killedBy = extra.sourceTower;
+      }
+    }
     return amount;
   }
 
-  applyChill(duration, slowFactor = 0.55) {
-    this.slowTimer = Math.max(this.slowTimer, duration);
+  applyChill(duration, slowFactor = 0.55, anomaly = null) {
+    const mult = anomaly === 'CRYO_MIST' ? 2.0 : 1.0;
+    this.slowTimer = Math.max(this.slowTimer, duration * mult);
     this.slowFactor = Math.max(this.slowFactor, slowFactor);
+  }
+
+  applyStun(duration, floatList = null) {
+    if (duration <= 0) return;
+    let actual = duration;
+    if (this.isBoss) {
+      const dim = Math.max(0.25, Math.pow(0.70, this._bossStunCount));
+      actual = duration * 0.5 * dim;
+      if (this.stunTimer <= 0) this._bossStunCount += 1;
+    }
+    const wasStunned = this.stunTimer > 0;
+    this.stunTimer = Math.max(this.stunTimer, actual);
+    if (!wasStunned && actual >= 5 && floatList && (this.isBoss || Math.random() < 0.35)) {
+      floatList.push(new FloatingText('STUNNED!', this.x, this.y - 16, GOLD));
+    }
+  }
+
+  applyEmpDisrupt(duration = 120, floatList = null) {
+    const wasDisrupted = this.empDisruptTimer > 0;
+    this.empDisruptTimer = Math.max(this.empDisruptTimer, duration);
+    if (!wasDisrupted && floatList) {
+      floatList.push(new FloatingText('EMP DISRUPT!', this.x, this.y - 18, SHIELD_BLUE));
+    }
   }
 
   update(speedMult, towers, shocks, soundMgr, anomaly = null, floatList = null) {
     if (this.dead || this.reachedGoal) return;
     this.animTick += 0.22 * speedMult;
-    if (this.hitFlash > 0) this.hitFlash -= speedMult;
-    if (this.shatterCooldown > 0) this.shatterCooldown -= speedMult;
-    if (this.corrodeTimer > 0) this.corrodeTimer -= speedMult;
-    if (this.regenCooldown > 0) this.regenCooldown -= speedMult;
+    if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - speedMult);
+    if (this.shatterCooldown > 0) this.shatterCooldown = Math.max(0, this.shatterCooldown - speedMult);
+    if (this.corrodeTimer > 0) this.corrodeTimer = Math.max(0, this.corrodeTimer - speedMult);
+    if (this.regenCooldown > 0) this.regenCooldown = Math.max(0, this.regenCooldown - speedMult);
+    if (this.stunTimer > 0) this.stunTimer = Math.max(0, this.stunTimer - speedMult);
+    if (this.empDisruptTimer > 0) this.empDisruptTimer = Math.max(0, this.empDisruptTimer - speedMult);
+    if (this._naniteStaggerCd > 0) this._naniteStaggerCd = Math.max(0, this._naniteStaggerCd - speedMult);
+
+    if (this.corrodeTimer > 0 && anomaly === 'NANITE_FOG' && this.armor > 0 && this._naniteStaggerCd <= 0) {
+      this.applyStun(10, floatList);
+      this._naniteStaggerCd = 45;
+    }
 
     if (this.mutation === 'REGEN' && this.regenCooldown <= 0 && this.hp < this.maxHp) {
       this.hp = Math.min(this.maxHp, this.hp + ((this.maxHp * 0.02) / 60.0) * speedMult);
@@ -564,7 +780,7 @@ export class Enemy {
 
     if (anomaly === 'GRAPHITE_DUST' && !this.isFlying) {
       this.hp -= 0.08 * speedMult;
-      if (this.hp <= 0) { this.dead = true; return; }
+      if (this.hp <= 0) { this.hp = 0; this.dead = true; return; }
     }
 
     if (this.staggered) {
@@ -573,7 +789,9 @@ export class Enemy {
     }
 
     if (this.charging) {
-      this.chargeTimer -= speedMult;
+      if (this.empDisruptTimer <= 0) {
+        this.chargeTimer -= speedMult;
+      }
       if (this.chargeDmgTaken >= this.chargeReqDmg) {
         this.charging = false;
         this.staggered = true;
@@ -599,17 +817,19 @@ export class Enemy {
     else if (anomaly === 'COFFEE_RINGS') effMult = 0.80;
 
     let effSpeed = this.baseSpeed * (this.slowTimer > 0 ? 1.0 - Math.min(0.90, this.slowFactor) : 1.0) * speedMult * effMult;
-    if (this.charging || this.staggered) effSpeed = 0.0;
+    if (this.charging || this.staggered || this.stunTimer > 0) effSpeed = 0.0;
 
     if (this.slowTimer > 0) {
-      this.slowTimer -= speedMult;
+      this.slowTimer = Math.max(0, this.slowTimer - speedMult);
     } else {
       this.slowFactor = 0.0;
     }
 
     if (this.isBoss && !this.charging && !this.staggered) {
-      this.bossTimer -= speedMult;
-      if (this.burstTimer > 0) this.burstTimer -= speedMult;
+      if (this.empDisruptTimer <= 0) {
+        this.bossTimer -= speedMult;
+      }
+      if (this.burstTimer > 0) this.burstTimer = Math.max(0, this.burstTimer - speedMult);
       if (this.bossTimer <= 0) {
         const bt = this.bossType;
         if (bt === 'minotaur') {
@@ -657,7 +877,7 @@ export class Enemy {
           }
         }
       }
-      if (this.burstTimer > 0) {
+      if (this.burstTimer > 0 && this.stunTimer <= 0) {
         effSpeed *= (this.bossType === 'ram' || this.bossType === 'minotaur') ? 2.2 : 1.8;
       }
     }
@@ -682,7 +902,7 @@ export class Enemy {
         this.reachedGoal = true;
         this.dead = true;
       }
-    } else {
+    } else if (effSpeed > 0) {
       this.x += (dx / Math.max(0.001, dist)) * effSpeed;
       this.y += (dy / Math.max(0.001, dist)) * effSpeed;
       this.progressDist = this.pathIdx * 1000.0 + Math.max(0.0, 1000.0 - dist);
@@ -741,6 +961,7 @@ export class Tower {
       : [];
     this.totalDamageDealt = 0;
     this.totalCreditsEarned = 0;
+    this.kills = 0;
   }
 
   get range() {
@@ -754,6 +975,17 @@ export class Tower {
   get maxCooldown() {
     const cadenceFactor = Math.max(0.55, 1.0 - (this.level - 1) * 0.07);
     return Math.max(1, Math.floor((this.baseMaxCooldown * cadenceFactor) / this.buffSpeed));
+  }
+
+  getDps() {
+    if (this.baseDamage <= 0 || this.baseMaxCooldown >= 900) return 0;
+    let dps = this.spec.cooldown === 1
+      ? this.damage * 9.0 * this.buffSpeed
+      : (this.damage * 60.0) / Math.max(1, this.maxCooldown);
+    if (this.drones && this.drones.length > 0) {
+      dps += this.drones.length * ((this.damage * 0.35 * 60.0) / 28.0);
+    }
+    return Math.round(dps * 10) / 10;
   }
 
   cycleTargetMode() {
@@ -781,27 +1013,27 @@ export class Tower {
     return this.tier === 1 ? 140 : 240;
   }
 
-  fuseWith(other) {
-    this.totalInvested += other.totalInvested + this.getMergeCost();
-    this.totalDamageDealt += other.totalDamageDealt;
-    this.totalCreditsEarned += other.totalCreditsEarned;
-    const merged = { ...this.traits, ...other.traits };
-    const keys = Object.keys(merged).slice(0, 3);
-    const newTraits = {};
-    for (const k of keys) newTraits[k] = merged[k];
-    this.traits = newTraits;
-    this.tier = Math.min(3, keys.length);
-    this.level = Math.max(this.level, other.level) + 1;
-
+  _recomputeMergedStats() {
+    const keys = Object.keys(this.traits);
     const traitVals = Object.values(this.traits);
+    this.tier = Math.min(3, Math.max(1, keys.length));
+    if (this.tier <= 1) {
+      this.hybridName = this.spec.name;
+      this.hybridRole = this.spec.role || 'Standard';
+      return;
+    }
+
     const cdmg = traitVals.map(s => s.damage || 0).filter(d => d > 0);
     this.baseDamage = cdmg.length ? Math.max(...cdmg) : 0;
     this.baseRange = Math.max(...traitVals.map(s => s.range || 120));
-    const cds = traitVals.map(s => s.cooldown || 35).filter(c => c >= 1 && c < 900);
+    const allCds = traitVals.map(s => s.cooldown || 35).filter(c => c >= 1 && c < 900);
+    const nonBeamCds = allCds.filter(c => c > 1);
+    const cds = nonBeamCds.length ? nonBeamCds : allCds;
     this.baseMaxCooldown = cds.length ? Math.min(...cds) : 999;
     this.baseIncome = Math.max(0, ...traitVals.map(s => s.income || 0));
     this.incomeCooldown = 180.0;
-    this.spec = { ...traitVals.reduce((a, b) => ((b.damage || 0) > (a.damage || 0) ? b : a), traitVals[0]) };
+    const dominant = traitVals.reduce((a, b) => ((b.damage || 0) > (a.damage || 0) ? b : a), traitVals[0]);
+    this.spec = { ...dominant, cooldown: this.baseMaxCooldown };
 
     const tn = traitVals.map(s => (s.name || 'Unit').slice(0, 4));
     this.hybridName = this.tier === 2 ? `Dual-${tn[0]}-${tn[1]}` : `Tri-${tn[0]}-${tn[1]}-${tn[2]}`;
@@ -815,7 +1047,21 @@ export class Tower {
     }
   }
 
-  update(enemies, projectiles, particles, hazards, shocks, soundMgr, augments = null, overdriveActive = false, speedMult = 1.0, floats = null, anomaly = null, waveActive = false) {
+  fuseWith(other) {
+    this.totalInvested += other.totalInvested + this.getMergeCost();
+    this.totalDamageDealt += other.totalDamageDealt;
+    this.totalCreditsEarned += other.totalCreditsEarned;
+    this.kills += other.kills || 0;
+    const merged = { ...this.traits, ...other.traits };
+    const keys = Object.keys(merged).slice(0, 3);
+    const newTraits = {};
+    for (const k of keys) newTraits[k] = merged[k];
+    this.traits = newTraits;
+    this.level = Math.max(this.level, other.level) + 1;
+    this._recomputeMergedStats();
+  }
+
+  update(enemies, projectiles, particles, hazards, shocks, soundMgr, augments = null, overdriveActive = false, speedMult = 1.0, floats = null, anomaly = null, waveActive = false, lightningArcs = null) {
     augments = augments || {};
     const heatMult = augments.superconductors ? Math.pow(0.60, augments.superconductors) : 1.0;
     const coolMult = (augments.superconductors ? 1.50 * augments.superconductors : 1.0) * (anomaly === 'SOLAR_FLARE' ? 0.75 : 1.0);
@@ -832,7 +1078,7 @@ export class Tower {
 
     this.heat = Math.max(0.0, this.heat - cooling);
     if (this.scrambleTimer > 0) {
-      this.scrambleTimer -= speedMult;
+      this.scrambleTimer = Math.max(0, this.scrambleTimer - speedMult);
       this.beamTarget = null;
       return 0;
     }
@@ -846,7 +1092,7 @@ export class Tower {
     if (this.recoil > 0) this.recoil = Math.max(0.0, this.recoil - 0.8 * speedMult);
 
     for (const d of this.drones) {
-      d.update(enemies, projectiles, soundMgr, speedMult, augments, anomaly);
+      d.update(enemies, projectiles, soundMgr, speedMult, augments, anomaly, lightningArcs);
     }
 
     let earned = 0;
@@ -877,6 +1123,7 @@ export class Tower {
       this.target = null;
       this.beamTarget = null;
       this.rampMultiplier = 1.0;
+      if (this.cooldown < 0) this.cooldown = 0;
       return earned;
     }
 
@@ -902,16 +1149,20 @@ export class Tower {
 
     if (this.spec.cooldown === 1) {
       this.beamTarget = this.target;
+      const beamDtype = this.spec.role === 'Solar' ? 'thermal' : 'energy';
+      const wasDead = this.target.dead;
       const dealt = this.target.takeDamage(
-        this.damage * this.rampMultiplier * 0.15 * speedMult,
-        'energy',
+        this.damage * this.rampMultiplier * 0.15 * rate * this.buffSpeed * speedMult,
+        beamDtype,
         [this.target.x, this.target.y],
         particles,
         augments,
         floats,
         anomaly,
+        { enemies, shocks, soundMgr, sourceTower: this },
       );
       if (dealt) this.totalDamageDealt += dealt;
+      if (!wasDead && this.target.dead && !this.target.killedBy) this.target.killedBy = this;
       if (Math.random() < 0.12) soundMgr.play(this.spec.sfx || 'tachyon_hum');
       if (this.tier > 1) {
         this.heat += (4.5 / 30.0) * (this.tier - 1) * speedMult * heatMult;
@@ -923,8 +1174,23 @@ export class Tower {
       }
     } else {
       this.beamTarget = null;
-      if (this.cooldown <= 0) {
-        this.cooldown = this.maxCooldown;
+      let shots = 0;
+      const hasShock = traitVals.some(s => s.role === 'Shock');
+      const hasSonic = traitVals.some(s => s.role === 'Sonic');
+      const hasEmp = traitVals.some(s => s.role === 'Disrupt' || (s.sfx && s.sfx.includes('emp')));
+      const role = traitVals.some(s => s.role === 'Vortex')
+        ? 'Vortex'
+        : hasEmp
+          ? 'Disrupt'
+          : hasShock
+            ? 'Shock'
+            : hasSonic
+              ? 'Sonic'
+              : this.hybridRole;
+
+      while (this.cooldown <= 0 && shots < 4) {
+        shots += 1;
+        this.cooldown += this.maxCooldown;
         this.recoil = Math.min(6.0, this.recoil + 4.0);
         if (this.tier > 1) {
           this.heat += 4.5 * (this.tier - 1) * heatMult;
@@ -932,14 +1198,10 @@ export class Tower {
             this.overheated = true;
             this.ventTimer = 150;
             soundMgr.play('overheat');
+            break;
           }
         }
         soundMgr.play(this.spec.sfx || 'bow_twang');
-        const role = traitVals.some(s => s.role === 'Vortex')
-          ? 'Vortex'
-          : traitVals.some(s => s.role === 'Disrupt')
-            ? 'Disrupt'
-            : this.hybridRole;
 
         const projSpec = {
           damage: this.damage,
@@ -948,13 +1210,19 @@ export class Tower {
           slow: Math.max(0.0, ...traitVals.map(s => s.slow || 0.0)),
           pierce: traitVals.some(s => Boolean(s.pierce)),
           role,
-          hasHazard: traitVals.some(s => ['Burn', 'Caustic', 'Acid', 'Slag', 'Napalm', 'Slow'].includes(s.role)),
+          isShock: hasShock,
+          isSonic: hasSonic,
+          isEmp: hasEmp,
+          chainJumps: hasShock ? (('archangel_spire' in this.traits || this.key === 'archangel_spire') ? 5 : 3) : 0,
+          hasHazard: traitVals.some(s => ['Burn', 'Caustic', 'Acid', 'Slag', 'Napalm', 'Slow', 'Steam'].includes(s.role)),
           sfx: this.spec.sfx || '',
           sourceTower: this,
           isDoodle: this.isDoodle,
+          lightningArcs,
         };
-        projectiles.push(new Projectile(this.x, this.y, this.target, projSpec, soundMgr, augments, hazards, anomaly));
+        projectiles.push(new Projectile(this.x, this.y, this.target, projSpec, soundMgr, augments, hazards, anomaly, lightningArcs));
       }
+      if (this.cooldown < 0) this.cooldown = 0;
     }
 
     return earned;

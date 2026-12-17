@@ -28,47 +28,54 @@
       <div id="white-flash"></div>
     </main>
 
-    <!-- In-Game Top Telemetry Bar -->
-    <header id="top-hud" class="hud-layer hidden">
-      <div class="hud-cluster hud-stats">
-        <div class="stat-chip era-chip">
-          <span class="stat-label">ERA</span>
-          <span id="hud-era" class="stat-value">STONE AGE</span>
+    <!-- In-Game Top Telemetry Stack -->
+    <div id="hud-top-stack">
+      <header id="top-hud" class="hud-layer hidden">
+        <div class="hud-main-row">
+          <div class="hud-cluster hud-stats">
+            <div class="stat-chip era-chip">
+              <span class="stat-label">ERA</span>
+              <span id="hud-era" class="stat-value">STONE AGE</span>
+            </div>
+            <div class="stat-chip">
+              <span class="stat-label">WAVE</span>
+              <span id="hud-wave" class="stat-value mono">0</span>
+            </div>
+            <div class="stat-chip hp-chip">
+              <span class="stat-label">CORE</span>
+              <span id="hud-hp" class="stat-value mono">20/20</span>
+            </div>
+            <div class="stat-chip cr-chip">
+              <span class="stat-label">CREDITS</span>
+              <span id="hud-credits" class="stat-value mono">450</span>
+            </div>
+            <div class="stat-chip score-chip hide-mobile">
+              <span class="stat-label">SCORE</span>
+              <span id="hud-score" class="stat-value mono">0</span>
+            </div>
+          </div>
+
+          <div id="hud-anomaly-banner" class="anomaly-banner hidden"></div>
+
+          <div class="hud-cluster hud-controls">
+            <button id="btn-speed" class="icon-btn" title="Game Speed [Tab]">1x</button>
+            <button id="btn-auto" class="icon-btn" title="Auto Wave [A]">AUTO</button>
+            <button id="btn-cam" class="icon-btn" title="Toggle 2.5D / Flat Top View [C]">2.5D</button>
+            <button id="btn-cam-reset" class="icon-btn hide-mobile" title="Reset Camera [0]">RST</button>
+            <button id="btn-index" class="icon-btn" title="Chrono-Database [I]">DB</button>
+            <button id="btn-pause" class="icon-btn" title="Pause [Esc]">II</button>
+          </div>
         </div>
-        <div class="stat-chip">
-          <span class="stat-label">WAVE</span>
-          <span id="hud-wave" class="stat-value mono">0</span>
-        </div>
-        <div class="stat-chip hp-chip">
-          <span class="stat-label">CORE</span>
-          <span id="hud-hp" class="stat-value mono">20/20</span>
-        </div>
-        <div class="stat-chip cr-chip">
-          <span class="stat-label">CREDITS</span>
-          <span id="hud-credits" class="stat-value mono">450</span>
-        </div>
-        <div class="stat-chip score-chip hide-mobile">
-          <span class="stat-label">SCORE</span>
-          <span id="hud-score" class="stat-value mono">0</span>
-        </div>
+
+        <!-- Compact Mobile Next-Wave Intel Strip -->
+        <div id="mobile-wave-intel" class="mobile-wave-intel hidden"></div>
+      </header>
+
+      <!-- Targeting / Build Hint Banner -->
+      <div id="targeting-banner" class="targeting-banner hidden">
+        <span id="targeting-text">TAP MAP TO DEPLOY ABILITY</span>
+        <button id="btn-cancel-target" class="btn-sm">CANCEL</button>
       </div>
-
-      <div id="hud-anomaly-banner" class="anomaly-banner hidden"></div>
-
-      <div class="hud-cluster hud-controls">
-        <button id="btn-speed" class="icon-btn" title="Game Speed [Tab]">1x</button>
-        <button id="btn-auto" class="icon-btn" title="Auto Wave [A]">AUTO</button>
-        <button id="btn-cam" class="icon-btn" title="Toggle 2.5D / Flat Top View">2.5D</button>
-        <button id="btn-cam-reset" class="icon-btn hide-mobile" title="Reset Camera">RST</button>
-        <button id="btn-index" class="icon-btn" title="Chrono-Database [I]">DB</button>
-        <button id="btn-pause" class="icon-btn" title="Pause [Esc]">II</button>
-      </div>
-    </header>
-
-    <!-- Targeting Hint Banner -->
-    <div id="targeting-banner" class="targeting-banner hidden">
-      <span id="targeting-text">TAP MAP TO DEPLOY ABILITY</span>
-      <button id="btn-cancel-target" class="btn-sm">CANCEL</button>
     </div>
 
     <!-- Desktop Right Sidebar / Mobile Slide-Up Drawer -->
@@ -76,6 +83,7 @@
       <div class="dock-header">
         <div class="dock-title-wrap">
           <span id="dock-mode-badge" class="mode-tag">CLASSIC</span>
+          <span id="dock-diff-badge" class="diff-tag">STANDARD</span>
           <h2 id="dock-title">DEFENSE GRID</h2>
         </div>
         <button id="btn-close-dock" class="icon-btn show-mobile" aria-label="Close Drawer">✕</button>
@@ -92,6 +100,12 @@
         </div>
       </div>
 
+      <!-- Next-Wave Intel Preview -->
+      <div id="wave-preview" class="wave-preview hidden">
+        <div id="wave-preview-head" class="wave-preview-head"></div>
+        <div id="wave-preview-list" class="wave-preview-list"></div>
+      </div>
+
       <!-- Build Section OR Flux Materialize -->
       <section id="build-section" class="dock-section">
         <div id="flux-panel" class="flux-panel hidden">
@@ -100,6 +114,10 @@
             <span id="flux-cost-label" class="mono">60 CR</span>
           </button>
           <p class="hint-text">Spawns random tower on road perimeter. Tap two equal-level towers to merge (up to Lv.7). 25% Prismatic Wildcard.</p>
+        </div>
+        <div id="build-toolbar" class="build-toolbar">
+          <span class="build-hint">SHIFT+CLICK: MULTI</span>
+          <button id="btn-multi-build" class="toggle-chip" title="Keep tower selected after placement [B]">MULTI: OFF [B]</button>
         </div>
         <div id="tower-grid" class="tower-grid"></div>
       </section>
@@ -122,10 +140,10 @@
           <div class="progress-track"><div id="insp-heat-fill" class="progress-fill heat-fill"></div></div>
         </div>
         <div class="insp-actions">
-          <button id="btn-insp-upgrade" class="btn-action btn-upgrade">UPGRADE</button>
-          <button id="btn-insp-target" class="btn-action">TARGET: FIRST</button>
-          <button id="btn-insp-fuse" class="btn-action btn-fuse hidden">FUSE [M]</button>
-          <button id="btn-insp-sell" class="btn-action btn-danger">SELL</button>
+          <button id="btn-insp-upgrade" class="btn-action btn-upgrade" title="Upgrade Tower [U / Q]">UPGRADE</button>
+          <button id="btn-insp-target" class="btn-action" title="Cycle Target Priority [T]">TARGET: FIRST</button>
+          <button id="btn-insp-fuse" class="btn-action btn-fuse hidden" title="Fuse Hybrid Core [M]">FUSE [M]</button>
+          <button id="btn-insp-sell" class="btn-action btn-danger" title="Sell Tower [S]">SELL</button>
         </div>
       </section>
 
@@ -152,12 +170,46 @@
       </section>
     </aside>
 
+    <!-- Compact Floating Mobile Inspector Bar -->
+    <section id="mobile-inspector" class="m-float-bar hud-layer hidden" aria-label="Selected Tower Quick Inspector">
+      <div class="m-float-info">
+        <div class="m-float-title-row">
+          <span id="m-insp-name" class="m-float-title">Tower</span>
+          <span id="m-insp-lvl" class="lvl-badge mono">LV.1</span>
+        </div>
+        <div id="m-insp-stats" class="m-float-sub mono">DMG 18 · KILLS 0</div>
+      </div>
+      <div class="m-float-actions">
+        <button id="m-insp-upgrade" class="m-act-btn btn-upgrade">UPG</button>
+        <button id="m-insp-target" class="m-act-btn">FIRST</button>
+        <button id="m-insp-fuse" class="m-act-btn btn-fuse hidden">FUSE</button>
+        <button id="m-insp-sell" class="m-act-btn btn-danger">SELL</button>
+        <button id="m-insp-close" class="m-act-btn m-close-btn" aria-label="Deselect Tower">✕</button>
+      </div>
+    </section>
+
+    <!-- Mobile Tap-to-Confirm Placement Bar -->
+    <section id="mobile-confirm-bar" class="m-float-bar hud-layer hidden" aria-label="Confirm Tower Placement">
+      <div class="m-float-info">
+        <div class="m-float-title-row">
+          <span id="m-confirm-name" class="m-float-title">Tower</span>
+          <span id="m-confirm-cost" class="lvl-badge mono">50 CR</span>
+        </div>
+        <div id="m-confirm-sub" class="m-float-sub mono">TAP AGAIN OR PLACE</div>
+      </div>
+      <div class="m-float-actions">
+        <button id="m-confirm-place" class="m-act-btn m-confirm-go">PLACE</button>
+        <button id="m-confirm-multi" class="m-act-btn m-multi-btn">MULTI</button>
+        <button id="m-confirm-cancel" class="m-act-btn btn-danger">CANCEL</button>
+      </div>
+    </section>
+
     <!-- Mobile Bottom Quick Dock -->
     <nav id="mobile-dock" class="hud-layer hidden" aria-label="Mobile Tactical Controls">
       <button id="m-btn-build" class="m-dock-btn primary-tint">BUILD</button>
       <button id="m-btn-wave" class="m-dock-btn accent-fill">WAVE</button>
       <button id="m-btn-ability" class="m-dock-btn">STRIKE</button>
-      <button id="m-btn-overdrive" class="m-dock-btn">2x SPD</button>
+      <button id="m-btn-overdrive" class="m-dock-btn">OVRDRV</button>
       <button id="m-btn-rewind" class="m-dock-btn">REWIND</button>
     </nav>
 
@@ -178,13 +230,15 @@
         <h1 class="brand-title">CHRONO // DEFENSE</h1>
         <p class="brand-sub">Defend the Core Reactor across 11 eras, branching Tech &amp; Mystic timelines, Notebook Sketchpad, and Plains Village raids.</p>
         <div class="menu-buttons">
+          <button id="btn-menu-continue" class="btn-primary btn-lg btn-continue hidden">CONTINUE SAVED RUN</button>
           <button id="btn-menu-play" class="btn-primary btn-lg">ENGAGE OPERATION</button>
           <button id="btn-menu-index" class="btn-secondary btn-lg">CHRONO-DATABASE [I]</button>
           <button id="btn-menu-settings" class="btn-secondary btn-lg">SYSTEM SETTINGS</button>
         </div>
+        <div id="menu-best-scores" class="menu-best-scores hidden"></div>
         <div class="menu-footer-hints">
-          <span>Desktop: Click to build · Right-drag to pan · Scroll to zoom</span>
-          <span>Mobile: Tap to build · Drag to pan · Pinch to zoom</span>
+          <span>Desktop: Click build · Shift+Click multi · [Q]/[U] upg · [C] view · [0] reset</span>
+          <span>Mobile: Tap preview &amp; place · Drag pan · Pinch zoom</span>
         </div>
       </div>
     </div>
@@ -198,6 +252,12 @@
             <h2>CHOOSE GAME PROTOCOL</h2>
           </div>
           <button id="btn-mode-back" class="btn-secondary">BACK</button>
+        </div>
+        <div class="difficulty-section">
+          <div class="difficulty-head">
+            <span class="kicker">DIFFICULTY PROTOCOL</span>
+          </div>
+          <div id="difficulty-grid" class="difficulty-grid"></div>
         </div>
         <div id="mode-grid" class="mode-grid"></div>
       </div>
@@ -263,6 +323,17 @@
           <label class="setting-row">
             <span>Procedural Web Audio SFX</span>
             <input type="checkbox" id="set-sound" checked />
+          </label>
+          <div class="setting-row setting-range-row">
+            <div class="setting-range-head">
+              <span>Master SFX Volume</span>
+              <span id="set-volume-val" class="mono">70%</span>
+            </div>
+            <input type="range" id="set-volume" min="0" max="100" step="5" value="70" aria-label="Master SFX Volume" />
+          </div>
+          <label class="setting-row">
+            <span>Mobile Haptic Feedback</span>
+            <input type="checkbox" id="set-haptics" checked />
           </label>
           <label class="setting-row">
             <span>3D Combat Particles</span>

@@ -53,26 +53,60 @@ export const SOUND_DEFS = {
   startup: [140, 1200, 0.38, 'saw'],
   solar_ray: [700, 1800, 0.12, 'saw'],
   plasma_burst: [480, 140, 0.15, 'saw'],
+  chain_lightning: [1550, 480, 0.14, 'saw'],
+  boss_alarm: [320, 680, 0.42, 'saw'],
+  upgrade: [480, 1180, 0.18, 'sine'],
+  shatter: [1900, 280, 0.16, 'noise'],
 };
 
 export class SoundManager {
   constructor() {
     this.ctx = null;
+    this.masterGain = null;
     this.muted = false;
+    this.volume = 0.7;
     this.noiseBuffer = null;
     this.lastPlayed = new Map();
+    this._unlockedSilent = false;
+  }
+
+  setVolume(v) {
+    const num = Number(v);
+    if (!Number.isFinite(num)) return this.volume;
+    this.volume = Math.max(0, Math.min(1, num));
+    if (this.masterGain && this.ctx) {
+      try {
+        this.masterGain.gain.setValueAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime);
+      } catch {}
+    }
+    return this.volume;
   }
 
   unlock() {
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
-      this._createNoiseBuffer();
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
+    if (typeof window === 'undefined') return;
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.setValueAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime);
+        this.masterGain.connect(this.ctx.destination);
+        this._createNoiseBuffer();
+      }
+      if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
+        this.ctx.resume().catch(() => {});
+      }
+      // iOS Safari / Android WebView user-gesture silent buffer prime
+      if (this.ctx && !this._unlockedSilent) {
+        const silent = this.ctx.createBuffer(1, 1, 22050);
+        const src = this.ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(this.masterGain || this.ctx.destination);
+        src.start(0);
+        this._unlockedSilent = true;
+      }
+    } catch {}
   }
 
   _createNoiseBuffer() {
@@ -87,43 +121,74 @@ export class SoundManager {
   }
 
   play(name) {
-    if (this.muted || !SOUND_DEFS[name]) return;
+    if (this.muted || this.volume <= 0.001 || !SOUND_DEFS[name]) return;
+    if (typeof window === 'undefined') return;
     if (!this.ctx) this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
 
     // Rate-limit identical rapid SFX so high-cadence towers sound crisp, not clipped
-    const now = performance.now();
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const prev = this.lastPlayed.get(name) || 0;
     if (now - prev < 35) return;
     this.lastPlayed.set(name, now);
 
+    if (this.masterGain) {
+      this.masterGain.gain.setValueAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime);
+    }
+
     const [startF, endF, dur, wave] = SOUND_DEFS[name];
     const t0 = this.ctx.currentTime;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.14, t0);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    gain.connect(this.ctx.destination);
+    const dest = this.masterGain || this.ctx.destination;
+    const peakGain = this.masterGain ? 0.20 : 0.20 * this.volume;
 
-    if (wave === 'noise' && this.noiseBuffer) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(Math.max(40, startF * 2), t0);
-      filter.frequency.exponentialRampToValueAtTime(Math.max(30, endF * 2), t0 + dur);
-      filter.Q.value = 1.2;
-      src.connect(filter);
-      filter.connect(gain);
-      src.start(t0);
-      src.stop(t0 + dur);
-    } else {
-      const osc = this.ctx.createOscillator();
-      osc.type = wave === 'saw' ? 'sawtooth' : wave;
-      osc.frequency.setValueAtTime(Math.max(20, startF), t0);
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endF), t0 + dur);
-      osc.connect(gain);
-      osc.start(t0);
-      osc.stop(t0 + dur);
-    }
+    try {
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(Math.max(0.002, peakGain), t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      gain.connect(dest);
+
+      if (wave === 'noise' && this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = name === 'shatter' ? 'highpass' : 'bandpass';
+        filter.frequency.setValueAtTime(Math.max(40, startF * 2), t0);
+        filter.frequency.exponentialRampToValueAtTime(Math.max(30, endF * 2), t0 + dur);
+        filter.Q.value = name === 'shatter' ? 1.8 : 1.2;
+        src.connect(filter);
+        filter.connect(gain);
+        src.start(t0);
+        src.stop(t0 + dur);
+      } else {
+        const osc = this.ctx.createOscillator();
+        osc.type = wave === 'saw' ? 'sawtooth' : wave;
+        osc.frequency.setValueAtTime(Math.max(20, startF), t0);
+        if (name === 'boss_alarm') {
+          osc.frequency.linearRampToValueAtTime(endF, t0 + dur * 0.45);
+          osc.frequency.linearRampToValueAtTime(startF, t0 + dur * 0.75);
+          osc.frequency.linearRampToValueAtTime(endF, t0 + dur);
+        } else {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, endF), t0 + dur);
+        }
+        osc.connect(gain);
+        osc.start(t0);
+        osc.stop(t0 + dur);
+
+        // Harmonic chime overtone for upgrade & chain_lightning
+        if (name === 'upgrade' || name === 'chain_lightning') {
+          const osc2 = this.ctx.createOscillator();
+          const g2 = this.ctx.createGain();
+          osc2.type = name === 'upgrade' ? 'triangle' : 'square';
+          osc2.frequency.setValueAtTime(Math.max(20, startF * 1.5), t0 + (name === 'upgrade' ? 0.05 : 0));
+          osc2.frequency.exponentialRampToValueAtTime(Math.max(20, endF * 1.5), t0 + dur);
+          g2.gain.setValueAtTime(Math.max(0.002, peakGain * 0.45), t0);
+          g2.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+          osc2.connect(g2);
+          g2.connect(dest);
+          osc2.start(t0);
+          osc2.stop(t0 + dur);
+        }
+      }
+    } catch {}
   }
 }

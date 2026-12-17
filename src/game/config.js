@@ -111,6 +111,33 @@ export const ROLE_COLORS = {
   Solar: [255, 190, 40],
 };
 
+export const DIFFICULTY_CONFIGS = {
+  STANDARD: {
+    label: 'STANDARD',
+    hpMult: 1.0,
+    startCredits: 450,
+    coreHp: 20,
+    scoreMult: 1.0,
+    desc: 'Balanced timeline defense. Standard hostile vitality and 20 Core HP.',
+  },
+  VETERAN: {
+    label: 'VETERAN',
+    hpMult: 1.35,
+    startCredits: 420,
+    coreHp: 15,
+    scoreMult: 1.35,
+    desc: '+35% enemy HP, 15 Core HP, tighter starting budget. +35% Score.',
+  },
+  NIGHTMARE: {
+    label: 'NIGHTMARE',
+    hpMult: 1.75,
+    startCredits: 390,
+    coreHp: 10,
+    scoreMult: 1.85,
+    desc: '+75% enemy HP, 10 Core HP, ruthless economy. +85% Score.',
+  },
+};
+
 export function fmtStat(val) {
   if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
   if (val >= 10_000) return `${(val / 1_000).toFixed(1)}k`;

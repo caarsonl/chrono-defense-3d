@@ -5,6 +5,31 @@ import { UIController } from './ui/uiController.js';
 
 const soundMgr = new SoundManager();
 const engine = new ChronoDefenseEngine(soundMgr);
+engine.loadSettings?.();
+soundMgr.muted = !engine.settingSound;
+soundMgr.setVolume?.(typeof engine.settingVolume === 'number' ? engine.settingVolume : 0.7);
+
+engine.onHaptic = (pat) => {
+  if (engine.settingHaptics && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(pat);
+    } catch {
+      // Ignore vibration permission or unsupported browser errors
+    }
+  }
+};
+
+const safeUnlockAudio = () => {
+  soundMgr.unlock();
+  if (soundMgr.ctx && soundMgr.ctx.state === 'running') {
+    window.removeEventListener('pointerdown', safeUnlockAudio, true);
+    window.removeEventListener('touchstart', safeUnlockAudio, true);
+    window.removeEventListener('keydown', safeUnlockAudio, true);
+  }
+};
+window.addEventListener('pointerdown', safeUnlockAudio, { capture: true, passive: true });
+window.addEventListener('touchstart', safeUnlockAudio, { capture: true, passive: true });
+window.addEventListener('keydown', safeUnlockAudio, { capture: true, passive: true });
 
 const canvas = document.getElementById('game-canvas');
 const vfxOverlay = document.getElementById('vfx-overlay');
@@ -19,8 +44,9 @@ engine.onStateChange = () => {
   ui.sync();
 };
 
-// Keyboard shortcuts (full parity with original Python game)
+// Keyboard shortcuts (full parity + QoL hotkeys)
 window.addEventListener('keydown', (ev) => {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const k = ev.key.toLowerCase();
 
   if (engine.branchSelecting) {
@@ -79,6 +105,7 @@ window.addEventListener('keydown', (ev) => {
   }
 
   if (engine.gameState === 'SETTINGS' && k === 'escape') {
+    engine.saveSettings?.();
     engine.gameState = engine.settingsReturnState || 'MENU';
     ui.sync();
     return;
@@ -113,7 +140,8 @@ window.addEventListener('keydown', (ev) => {
   if (engine.gameState !== 'PLAYING' || engine.eraTransitioning) return;
 
   if (k === 'escape' || k === 'backspace') {
-    if (engine.selectedBuildKey || engine.selectedTower || engine.fusionMode || engine.abilityTargeting) {
+    if (engine.pendingBuildCell || engine.selectedBuildKey || engine.selectedTower || engine.fusionMode || engine.abilityTargeting) {
+      engine.cancelPendingBuild?.();
       engine.selectedBuildKey = null;
       engine.selectedTower = null;
       engine.fusionSource = null;
@@ -134,8 +162,20 @@ window.addEventListener('keydown', (ev) => {
   if (k === 'a') { engine.autoSkip = !engine.autoSkip; ui.sync(); return; }
   if (k === 'tab') {
     ev.preventDefault();
-    engine.speedMult = engine.speedMult === 3 ? 1 : engine.speedMult + 1;
+    engine.speedMult = engine.speedMult >= 4 ? 1 : engine.speedMult + 1;
     ui.sync();
+    return;
+  }
+  if (k === 'c') {
+    const top = sceneMgr.toggleTopDown();
+    ui.el.btnCam.textContent = top ? 'TOP' : '2.5D';
+    ui.el.btnCam.classList.toggle('active', top);
+    soundMgr.play('build');
+    return;
+  }
+  if (k === '0') {
+    sceneMgr.resetCamera();
+    soundMgr.play('build');
     return;
   }
   if (k === 'f') {
@@ -146,9 +186,9 @@ window.addEventListener('keydown', (ev) => {
 
   if (engine.selectedTower) {
     if (k === 't') { engine.selectedTower.cycleTargetMode(); soundMgr.play('build'); ui.sync(); return; }
-    if (k === 'u') { engine.upgradeTower(engine.selectedTower); return; }
-    if (k === 's') { engine.sellTower(engine.selectedTower); return; }
-    if (k === 'm') { engine.startFusion(engine.selectedTower); return; }
+    if (k === 'u' || k === 'q') { engine.upgradeTower(engine.selectedTower); ui.sync(); return; }
+    if (k === 's') { engine.sellTower(engine.selectedTower); ui.sync(); return; }
+    if (k === 'm') { engine.startFusion(engine.selectedTower); ui.sync(); return; }
   }
 
   if (engine.gameMode === 'CHRONO_FLUX' && (k === 'd' || k === 'b')) {
@@ -156,10 +196,18 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
 
+  if (k === 'b' && engine.gameMode !== 'CHRONO_FLUX') {
+    engine.multiBuild = !engine.multiBuild;
+    soundMgr.play('build');
+    ui.sync();
+    return;
+  }
+
   const num = parseInt(k, 10);
   if (num >= 1 && num <= 9 && engine.gameMode !== 'CHRONO_FLUX') {
     const tkeys = Object.keys(engine.currentAge.towers);
     if (num - 1 < tkeys.length) {
+      engine.cancelPendingBuild?.();
       engine.selectedBuildKey = tkeys[num - 1];
       engine.selectedTower = null;
       engine.fusionMode = false;

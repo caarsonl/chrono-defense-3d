@@ -1,12 +1,31 @@
 import {
   GRID_SIZE, GRID_COLS, GRID_ROWS, PLAY_WIDTH, PLAY_HEIGHT,
   GOLD, CYAN, NEON_GREEN, NEON_YELLOW, NEON_ORANGE, DANGER_RED, PURPLE, DOODLE_INK,
+  DIFFICULTY_CONFIGS,
 } from './config.js';
 import {
   AUGMENT_POOL, CATALYST_SPEC, TIMELINE_ANOMALIES, DOODLE_NOTEBOOK_EVENTS,
-  DOODLE_CONFIG, VILLAGE_CONFIG, getTimelineAges,
+  COMMON_AGES, TECH_AGES, MYSTIC_AGES, DOODLE_CONFIG, VILLAGE_CONFIG, getTimelineAges,
 } from './data.js';
 import { Tower, Enemy, ShockRing, Particle, FloatingText } from './entities.js';
+
+const STORAGE_SETTINGS_KEY = 'chrono_defense_settings_v1';
+const STORAGE_HIGHSCORES_KEY = 'chrono_defense_highscores_v1';
+const STORAGE_SAVEDRUN_KEY = 'chrono_defense_savedrun_v1';
+
+const ALL_TOWER_SPECS = (() => {
+  const map = new Map();
+  map.set('prismatic_catalyst', CATALYST_SPEC);
+  const sources = [...COMMON_AGES, ...TECH_AGES, ...MYSTIC_AGES, DOODLE_CONFIG, VILLAGE_CONFIG];
+  for (const age of sources) {
+    if (age && age.towers) {
+      for (const [k, spec] of Object.entries(age.towers)) {
+        map.set(k, spec);
+      }
+    }
+  }
+  return map;
+})();
 
 export class ChronoDefenseEngine {
   constructor(soundMgr) {
@@ -15,6 +34,7 @@ export class ChronoDefenseEngine {
     this.settingsReturnState = 'MENU';
     this.indexReturnState = 'MENU';
     this.gameMode = 'CLASSIC';
+    this.difficulty = 'STANDARD';
     this.indexTab = 'ERAS';
     this.indexEra = 0;
     this.indexBranchView = 'TECH';
@@ -24,13 +44,349 @@ export class ChronoDefenseEngine {
     this.settingSound = true;
     this.settingParticles = true;
     this.settingAutoWave = false;
+    this.settingVolume = 0.7;
+    this.settingHaptics = true;
 
+    this.multiBuild = false;
+    this.pendingBuildCell = null;
+    this._selectedBuildKey = null;
+
+    this.highScores = {};
     this.pathCellsCache = new Map();
     this.onEnvironmentChange = null;
     this.onStateChange = null;
+    this.onHaptic = null;
+
+    this.loadSettings();
+    this._loadHighScores();
 
     this.activeAges = getTimelineAges('TECH');
     this.resetGame(0);
+  }
+
+  get selectedBuildKey() {
+    return this._selectedBuildKey;
+  }
+
+  set selectedBuildKey(val) {
+    const next = val || null;
+    if (this._selectedBuildKey !== next) {
+      this._selectedBuildKey = next;
+      this.pendingBuildCell = null;
+    }
+  }
+
+  _storageGet(key) {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  _storageSet(key, value) {
+    try {
+      if (typeof localStorage === 'undefined') return false;
+      localStorage.setItem(key, value);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  _storageRemove(key) {
+    try {
+      if (typeof localStorage === 'undefined') return false;
+      localStorage.removeItem(key);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  _haptic(pattern) {
+    if (this.settingHaptics && typeof this.onHaptic === 'function') {
+      try {
+        this.onHaptic(pattern);
+      } catch {}
+    }
+  }
+
+  _sanitizeCredits() {
+    if (!Number.isFinite(this.credits) || Number.isNaN(this.credits)) {
+      this.credits = 0;
+    }
+    this.credits = Math.max(0, Math.floor(this.credits));
+  }
+
+  _getDifficultyConfig() {
+    return DIFFICULTY_CONFIGS[this.difficulty] || DIFFICULTY_CONFIGS.STANDARD;
+  }
+
+  setDifficulty(diff) {
+    if (DIFFICULTY_CONFIGS[diff]) {
+      this.difficulty = diff;
+      this._notifyState();
+    }
+  }
+
+  loadSettings() {
+    const raw = this._storageGet(STORAGE_SETTINGS_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.settingBloom === 'boolean') this.settingBloom = parsed.settingBloom;
+          if (typeof parsed.settingSound === 'boolean') this.settingSound = parsed.settingSound;
+          if (typeof parsed.settingParticles === 'boolean') this.settingParticles = parsed.settingParticles;
+          if (typeof parsed.settingAutoWave === 'boolean') this.settingAutoWave = parsed.settingAutoWave;
+          if (typeof parsed.settingHaptics === 'boolean') this.settingHaptics = parsed.settingHaptics;
+          if (typeof parsed.settingVolume === 'number' && Number.isFinite(parsed.settingVolume)) {
+            this.settingVolume = Math.max(0, Math.min(1, parsed.settingVolume));
+          }
+        }
+      } catch {}
+    }
+    if (this.soundMgr) {
+      this.soundMgr.muted = !this.settingSound;
+      if (typeof this.soundMgr.setVolume === 'function') {
+        this.soundMgr.setVolume(this.settingVolume);
+      }
+    }
+  }
+
+  saveSettings() {
+    const vol = Number(this.settingVolume);
+    this.settingVolume = Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.7;
+    if (this.soundMgr) {
+      this.soundMgr.muted = !this.settingSound;
+      if (typeof this.soundMgr.setVolume === 'function') {
+        this.soundMgr.setVolume(this.settingVolume);
+      }
+    }
+    this._storageSet(STORAGE_SETTINGS_KEY, JSON.stringify({
+      settingBloom: Boolean(this.settingBloom),
+      settingSound: Boolean(this.settingSound),
+      settingParticles: Boolean(this.settingParticles),
+      settingAutoWave: Boolean(this.settingAutoWave),
+      settingVolume: this.settingVolume,
+      settingHaptics: Boolean(this.settingHaptics),
+    }));
+  }
+
+  _loadHighScores() {
+    const raw = this._storageGet(STORAGE_HIGHSCORES_KEY);
+    if (!raw) {
+      this.highScores = {};
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const clean = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 0) clean[k] = Math.floor(n);
+        }
+        this.highScores = clean;
+      }
+    } catch {
+      this.highScores = {};
+    }
+  }
+
+  _recordHighScore() {
+    const mode = this.gameMode || 'CLASSIC';
+    const cur = Math.max(0, Math.floor(Number(this.score) || 0));
+    const prev = this.highScores[mode] || 0;
+    if (cur > prev) {
+      this.highScores[mode] = cur;
+      this._storageSet(STORAGE_HIGHSCORES_KEY, JSON.stringify(this.highScores));
+    }
+  }
+
+  getHighScore(mode) {
+    const m = mode || this.gameMode || 'CLASSIC';
+    return Math.max(0, Math.floor(Number(this.highScores[m]) || 0));
+  }
+
+  hasSavedRun() {
+    const raw = this._storageGet(STORAGE_SAVEDRUN_KEY);
+    if (!raw) return false;
+    try {
+      const data = JSON.parse(raw);
+      return Boolean(data && typeof data === 'object' && data.gameMode && Number.isFinite(data.wave));
+    } catch {
+      return false;
+    }
+  }
+
+  clearSavedRun() {
+    this._storageRemove(STORAGE_SAVEDRUN_KEY);
+    this._notifyState();
+  }
+
+  saveRun() {
+    if (this.gameOver || this.gameState === 'MENU') return false;
+    try {
+      let draftIds = (this.draftChoices || []).map(a => a.id);
+      let isDrafting = Boolean(this.draftingAugments);
+      if (this.eraTransitioning) {
+        isDrafting = true;
+        if (draftIds.length === 0) {
+          let avail = AUGMENT_POOL.filter(a => !(a.id in this.activeAugments));
+          if (avail.length === 0) avail = [...AUGMENT_POOL];
+          draftIds = [...avail].sort(() => Math.random() - 0.5).slice(0, Math.min(3, avail.length)).map(a => a.id);
+        }
+      }
+      const payload = {
+        version: 1,
+        timestamp: Date.now(),
+        gameMode: this.gameMode,
+        difficulty: this.difficulty,
+        timelineBranch: this.timelineBranch,
+        branchSelecting: Boolean(this.branchSelecting),
+        draftingAugments: isDrafting,
+        draftChoices: draftIds,
+        ageIndex: this.ageIndex || 0,
+        coreHp: this.coreHp,
+        maxCoreHp: this.maxCoreHp,
+        credits: this.credits,
+        score: this.score,
+        wave: this.wave,
+        loopCount: this.loopCount,
+        enemiesKilled: this.enemiesKilled,
+        autoSkip: Boolean(this.autoSkip),
+        speedMult: this.speedMult,
+        multiBuild: Boolean(this.multiBuild),
+        activeAugments: { ...(this.activeAugments || {}) },
+        activeAnomaly: this.activeAnomaly || null,
+        fluxSummonCost: this.fluxSummonCost,
+        abilityCooldown: this.abilityCooldown,
+        overdriveTimer: this.overdriveTimer,
+        rewindCooldown: this.rewindCooldown,
+        towers: [...this.towers.values()].map(t => ({
+          gx: t.gx,
+          gy: t.gy,
+          key: t.key,
+          eraIndex: t.eraIndex,
+          level: t.level,
+          tier: t.tier,
+          targetMode: t.targetMode,
+          totalInvested: t.totalInvested,
+          totalDamageDealt: t.totalDamageDealt,
+          totalCreditsEarned: t.totalCreditsEarned,
+          kills: t.kills || 0,
+          traitKeys: Object.keys(t.traits || {}),
+        })),
+      };
+      return this._storageSet(STORAGE_SAVEDRUN_KEY, JSON.stringify(payload));
+    } catch {
+      return false;
+    }
+  }
+
+  loadSavedRun() {
+    const raw = this._storageGet(STORAGE_SAVEDRUN_KEY);
+    if (!raw) return false;
+    try {
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== 'object' || !data.gameMode) return false;
+
+      this.gameMode = data.gameMode;
+      this.difficulty = DIFFICULTY_CONFIGS[data.difficulty] ? data.difficulty : 'STANDARD';
+      const ageIdx = Math.max(0, Math.floor(Number(data.ageIndex) || 0));
+
+      this.resetGame(0);
+
+      if (this.gameMode === 'VILLAGE') {
+        this.activeAges = [VILLAGE_CONFIG];
+        this.timelineBranch = null;
+      } else if (this.gameMode === 'DOODLE') {
+        this.activeAges = [DOODLE_CONFIG];
+        this.timelineBranch = null;
+      } else {
+        this.timelineBranch = data.timelineBranch || null;
+        this.activeAges = getTimelineAges(this.timelineBranch || 'TECH');
+        const clampedAge = Math.min(this.activeAges.length - 1, ageIdx);
+        this._loadAgeEnvironment(clampedAge);
+      }
+
+      this.coreHp = Math.max(1, Math.floor(Number(data.coreHp) || this.maxCoreHp));
+      this.maxCoreHp = Math.max(this.coreHp, Math.floor(Number(data.maxCoreHp) || this.maxCoreHp));
+      this.credits = Math.max(0, Math.floor(Number(data.credits) || 0));
+      this._sanitizeCredits();
+      this.score = Math.max(0, Math.floor(Number(data.score) || 0));
+      this.wave = Math.max(0, Math.floor(Number(data.wave) || 0));
+      this.loopCount = Math.max(0, Math.floor(Number(data.loopCount) || 0));
+      this.enemiesKilled = Math.max(0, Math.floor(Number(data.enemiesKilled) || 0));
+      this.autoSkip = Boolean(data.autoSkip);
+      this.speedMult = Math.max(1, Math.min(4, Math.floor(Number(data.speedMult) || 1)));
+      this.multiBuild = Boolean(data.multiBuild);
+      this.activeAugments = data.activeAugments && typeof data.activeAugments === 'object' ? { ...data.activeAugments } : {};
+      this.activeAnomaly = data.activeAnomaly || null;
+      this.fluxSummonCost = Math.max(60, Math.floor(Number(data.fluxSummonCost) || 60));
+      this.abilityCooldown = Math.max(0, Number(data.abilityCooldown) || 0);
+      this.overdriveTimer = Math.max(0, Number(data.overdriveTimer) || 0);
+      this.rewindCooldown = Math.max(0, Number(data.rewindCooldown) || 0);
+
+      this.branchSelecting = Boolean(data.branchSelecting);
+      this.draftingAugments = Boolean(data.draftingAugments);
+      if (this.draftingAugments && Array.isArray(data.draftChoices)) {
+        this.draftChoices = data.draftChoices
+          .map(id => AUGMENT_POOL.find(a => a.id === id))
+          .filter(Boolean);
+        if (this.draftChoices.length === 0) this.triggerAugmentDraft();
+      } else {
+        this.draftChoices = [];
+      }
+
+      this.towers.clear();
+      if (Array.isArray(data.towers)) {
+        for (const td of data.towers) {
+          const spec = this.currentAge.towers?.[td.key] || ALL_TOWER_SPECS.get(td.key);
+          if (!spec) continue;
+          const gx = Math.floor(Number(td.gx));
+          const gy = Math.floor(Number(td.gy));
+          const ck = this._cellKey(gx, gy);
+          if (gx < 0 || gx >= GRID_COLS || gy < 0 || gy >= GRID_ROWS || this.pathCells.has(ck) || this.towers.has(ck)) {
+            continue;
+          }
+          const t = new Tower(gx, gy, td.key, spec, td.eraIndex ?? this.ageIndex);
+          t.level = Math.max(1, Math.floor(Number(td.level) || 1));
+          t.targetMode = Tower.TARGET_MODES.includes(td.targetMode) ? td.targetMode : 'FIRST';
+          t.totalInvested = Math.max(spec.cost, Math.floor(Number(td.totalInvested) || spec.cost));
+          t.totalDamageDealt = Math.max(0, Number(td.totalDamageDealt) || 0);
+          t.totalCreditsEarned = Math.max(0, Number(td.totalCreditsEarned) || 0);
+          t.kills = Math.max(0, Math.floor(Number(td.kills) || 0));
+
+          if (Array.isArray(td.traitKeys) && td.traitKeys.length > 1) {
+            const rebuiltTraits = {};
+            for (const tk of td.traitKeys.slice(0, 3)) {
+              const tsp = this.currentAge.towers?.[tk] || ALL_TOWER_SPECS.get(tk);
+              if (tsp) rebuiltTraits[tk] = { ...tsp };
+            }
+            if (Object.keys(rebuiltTraits).length > 1) {
+              t.traits = rebuiltTraits;
+              t._recomputeMergedStats();
+            }
+          }
+
+          this.towers.set(ck, t);
+        }
+      }
+
+      this.waveActive = false;
+      this.eraTransitioning = false;
+      this.gameOver = false;
+      this.gameState = 'PLAYING';
+      if (this.onEnvironmentChange) this.onEnvironmentChange();
+      this._notifyState();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   _cellKey(gx, gy) {
@@ -105,6 +461,7 @@ export class ChronoDefenseEngine {
   }
 
   resetGame(ageIdx = 0) {
+    const diffCfg = this._getDifficultyConfig();
     this.indexReturnState = 'PLAYING';
     this.timelineBranch = null;
     this.branchSelecting = false;
@@ -113,15 +470,16 @@ export class ChronoDefenseEngine {
     this.draftingAugments = false;
     this.activeAugments = {};
     this.draftChoices = [];
-    this.coreHp = 20;
-    this.maxCoreHp = 20;
-    this.credits = this.gameMode === 'CHRONO_FLUX' ? 550 : 450;
+    this.coreHp = diffCfg.coreHp;
+    this.maxCoreHp = diffCfg.coreHp;
+    this.credits = this.gameMode === 'CHRONO_FLUX' ? diffCfg.startCredits + 100 : diffCfg.startCredits;
+    this._sanitizeCredits();
     this.score = 0;
     this.wave = 0;
     this.loopCount = 0;
     this.enemiesKilled = 0;
     this.waveActive = false;
-    this.autoSkip = this.settingAutoWave;
+    this.autoSkip = Boolean(this.settingAutoWave);
     this.autoTimer = 0;
     this.speedMult = 1;
     this.abilityCooldown = 0;
@@ -143,7 +501,9 @@ export class ChronoDefenseEngine {
     this.shocks = [];
     this.hazards = [];
     this.floats = [];
-    this.selectedBuildKey = null;
+    this.lightningArcs = [];
+    this._selectedBuildKey = null;
+    this.pendingBuildCell = null;
     this.selectedTower = null;
     this.fusionSource = null;
     this.fusionMode = false;
@@ -159,7 +519,11 @@ export class ChronoDefenseEngine {
       this.timelineBranch = null;
       const hx = 11 * GRID_SIZE + GRID_SIZE / 2;
       const hy = 9 * GRID_SIZE + GRID_SIZE / 2;
-      this.pathCells = new Set(['10,8', '11,8', '10,9', '11,9', '10,10', '11,10']);
+      this.pathCells = new Set([
+        '10,8', '11,8', '12,8',
+        '10,9', '11,9', '12,9',
+        '10,10', '11,10', '12,10',
+      ]);
       this.orderedPathCells = [[11, 9]];
       this.pixelPath = [[0, hy], [hx, hy]];
       this.pathWaypoints = [[0, 9], [11, 9]];
@@ -174,6 +538,12 @@ export class ChronoDefenseEngine {
 
   _notifyState() {
     if (this.onStateChange) this.onStateChange();
+  }
+
+  cycleSpeed() {
+    this.speedMult = this.speedMult >= 4 ? 1 : this.speedMult + 1;
+    this._notifyState();
+    return this.speedMult;
   }
 
   startMode(mode) {
@@ -211,6 +581,7 @@ export class ChronoDefenseEngine {
     this.draftingAugments = false;
     this.soundMgr.play('fusion');
     this.floats.push(new FloatingText(`AUGMENT: ${augment.name}!`, PLAY_WIDTH / 2, 180, augment.icon));
+    this.saveRun();
     this._notifyState();
   }
 
@@ -237,16 +608,19 @@ export class ChronoDefenseEngine {
     for (const t of this.towers.values()) refundSum += t.getSellValue();
     this.towers.clear();
     this.credits += refundSum;
+    this._sanitizeCredits();
     if (this.gameMode === 'CHRONO_FLUX') this.fluxSummonCost = 60;
     this._loadAgeEnvironment(nextAge);
     this.projectiles = [];
     this.hazards = [];
+    this.lightningArcs = [];
     this.selectedTower = null;
-    this.selectedBuildKey = null;
+    this._selectedBuildKey = null;
+    this.pendingBuildCell = null;
     this.fusionSource = null;
     this.fusionMode = false;
     this.abilityTargeting = false;
-    this.autoSkip = false;
+    this.autoSkip = Boolean(this.autoSkip || this.settingAutoWave);
     this.waveActive = false;
     this.autoTimer = 0;
     this.greedStacks = 0;
@@ -256,7 +630,103 @@ export class ChronoDefenseEngine {
     this.soundMgr.play('warp');
     this.soundMgr.play('earthquake');
     this.floats.push(new FloatingText(`ERA ADVANCED! +${refundSum} CR REFUNDED!`, PLAY_WIDTH / 2, PLAY_HEIGHT / 2 - 40, GOLD));
+    this._recordHighScore();
     this._notifyState();
+  }
+
+  getNextWavePreview() {
+    const waveNum = this.wave + 1;
+    const age = this.currentAge;
+    const enemies = [];
+    let isBossWave = false;
+    let bossName = null;
+    let totalCount = 0;
+    let eraAdvanceAfter = false;
+
+    if (this.gameMode === 'VILLAGE') {
+      const eDict = VILLAGE_CONFIG.enemies;
+      totalCount = 10 + waveNum * 4;
+      isBossWave = waveNum % 5 === 0;
+      const regular = totalCount - (isBossWave ? 1 : 0);
+      const pillagerCount = Math.round(regular * 0.25);
+      const spiderCount = Math.round(regular * 0.30);
+      const zombieCount = Math.max(0, regular - pillagerCount - spiderCount);
+      if (zombieCount > 0) enemies.push({ name: eDict.zombie.name, count: zombieCount, isBoss: false, isFlying: false });
+      if (spiderCount > 0) enemies.push({ name: eDict.spider.name, count: spiderCount, isBoss: false, isFlying: false });
+      if (pillagerCount > 0) enemies.push({ name: eDict.pillager.name, count: pillagerCount, isBoss: false, isFlying: false });
+      if (isBossWave) {
+        const bKey = Math.floor(waveNum / 5) % 2 === 1 ? 'boss_ravager' : 'boss_evoker';
+        bossName = eDict[bKey].name;
+        enemies.push({ name: bossName, count: 1, isBoss: true, isFlying: Boolean(eDict[bKey].is_flying) });
+      }
+      return { waveNum, isBossWave, bossName, totalCount, enemies, eraAdvanceAfter: false };
+    }
+
+    if (this.gameMode === 'DOODLE') {
+      const eDict = DOODLE_CONFIG.enemies;
+      isBossWave = waveNum % 6 === 0;
+      totalCount = 10 + waveNum * 3;
+      const regular = totalCount - (isBossWave ? 1 : 0);
+      const waveTheme = waveNum % 5;
+
+      const addGroup = (key, cnt) => {
+        if (cnt <= 0) return;
+        const sp = eDict[key];
+        enemies.push({ name: sp.name, count: cnt, isBoss: false, isFlying: Boolean(sp.is_flying) });
+      };
+
+      if (waveTheme === 1) {
+        const flyers = Math.round(regular * 0.60);
+        addGroup('flyer', flyers);
+        addGroup('scout', regular - flyers);
+      } else if (waveTheme === 2) {
+        const swarmers = Math.round(regular * 0.70);
+        addGroup('swarmer', swarmers);
+        addGroup('sprinter', regular - swarmers);
+      } else if (waveTheme === 3) {
+        const heavies = Math.round(regular * 0.45);
+        const warriors = Math.round((regular - heavies) * 0.70);
+        addGroup('heavy', heavies);
+        addGroup('warrior', warriors);
+        addGroup('scout', Math.max(0, regular - heavies - warriors));
+      } else if (waveTheme === 4) {
+        const phantoms = Math.round(regular * 0.50);
+        addGroup('phantom', phantoms);
+        addGroup('sprinter', regular - phantoms);
+      } else {
+        const pool = ['scout', 'flyer', 'swarmer', 'warrior', 'heavy', 'phantom'];
+        const each = Math.floor(regular / pool.length);
+        let rem = regular - each * pool.length;
+        for (const k of pool) {
+          const c = each + (rem > 0 ? 1 : 0);
+          if (rem > 0) rem--;
+          addGroup(k, c);
+        }
+      }
+
+      if (isBossWave) {
+        const bossCycle = Math.floor(waveNum / 6) % 3;
+        const bKey = bossCycle === 1 ? 'boss_goliath' : (bossCycle === 2 ? 'boss_wyrm' : 'boss_proctor');
+        bossName = eDict[bKey].name;
+        enemies.push({ name: bossName, count: 1, isBoss: true, isFlying: Boolean(eDict[bKey].is_flying) });
+      }
+      return { waveNum, isBossWave, bossName, totalCount, enemies, eraAdvanceAfter: false };
+    }
+
+    const eraInterval = this.gameMode === 'MARATHON' ? 8 : 5;
+    totalCount = 8 + waveNum * 3;
+    isBossWave = waveNum % eraInterval === 0;
+    eraAdvanceAfter = isBossWave;
+    const regular = totalCount - (isBossWave ? 1 : 0);
+    const warriors = Math.round(regular * 0.35);
+    const scouts = Math.max(0, regular - warriors);
+    if (scouts > 0) enemies.push({ name: age.enemies.scout.name, count: scouts, isBoss: false, isFlying: Boolean(age.enemies.scout.is_flying) });
+    if (warriors > 0) enemies.push({ name: age.enemies.warrior.name, count: warriors, isBoss: false, isFlying: Boolean(age.enemies.warrior.is_flying) });
+    if (isBossWave) {
+      bossName = age.enemies.boss.name;
+      enemies.push({ name: bossName, count: 1, isBoss: true, isFlying: Boolean(age.enemies.boss.is_flying) });
+    }
+    return { waveNum, isBossWave, bossName, totalCount, enemies, eraAdvanceAfter };
   }
 
   startNextWave() {
@@ -281,6 +751,7 @@ export class ChronoDefenseEngine {
       const eDict = VILLAGE_CONFIG.enemies;
       const count = 10 + this.wave * 4;
       const isBossWave = this.wave % 5 === 0;
+      if (isBossWave) this.soundMgr.play('boss_alarm');
       for (let i = 0; i < count; i++) {
         if (isBossWave && i === count - 1) {
           const bKey = Math.floor(this.wave / 5) % 2 === 1 ? 'boss_ravager' : 'boss_evoker';
@@ -309,6 +780,7 @@ export class ChronoDefenseEngine {
       }
 
       const isBossWave = this.wave % 6 === 0;
+      if (isBossWave) this.soundMgr.play('boss_alarm');
       const baseCount = 10 + this.wave * 3;
       const waveTheme = this.wave % 5;
       for (let i = 0; i < baseCount; i++) {
@@ -351,6 +823,7 @@ export class ChronoDefenseEngine {
     const age = this.currentAge;
     const count = 8 + this.wave * 3;
     const isBossWave = this.wave % (this.gameMode === 'MARATHON' ? 8 : 5) === 0;
+    if (isBossWave) this.soundMgr.play('boss_alarm');
     const wMuts = ['SPLITTER', 'PHASER', 'VOLATILE', 'REGEN'];
     const sMuts = ['SPLITTER', 'PHASER', 'VOLATILE'];
     for (let i = 0; i < count; i++) {
@@ -375,15 +848,23 @@ export class ChronoDefenseEngine {
     this.screenShake = 16;
     this.whiteFlash = 12;
     this.soundMgr.play('warp');
+    this._haptic([20, 20, 40]);
     const col = this.gameMode !== 'DOODLE' ? CYAN : DOODLE_INK;
     this.shocks.push(new ShockRing(PLAY_WIDTH / 2, PLAY_HEIGHT / 2, 350, col, 8.0, 3));
     for (const e of this.enemies) {
       if (!e.dead && !e.reachedGoal) {
-        e.pathIdx = Math.max(0, e.pathIdx - 2);
-        e.x = e.path[e.pathIdx][0];
-        e.y = e.path[e.pathIdx][1];
-        e.progressDist = e.pathIdx * 1000.0;
-        e.applyChill(90, 0.75);
+        if (e.path.length === 2) {
+          e.x += (e.path[0][0] - e.x) * 0.60;
+          e.y += (e.path[0][1] - e.y) * 0.60;
+          const distGoal = Math.hypot(e.path[1][0] - e.x, e.path[1][1] - e.y);
+          e.progressDist = Math.max(0.0, 1000.0 - distGoal);
+        } else {
+          e.pathIdx = Math.max(0, e.pathIdx - 2);
+          e.x = e.path[e.pathIdx][0];
+          e.y = e.path[e.pathIdx][1];
+          e.progressDist = e.pathIdx * 1000.0;
+        }
+        e.applyChill(90, 0.75, this.activeAnomaly);
         this.shocks.push(new ShockRing(e.x, e.y, 45, col, 4.0, 2));
       }
     }
@@ -399,18 +880,25 @@ export class ChronoDefenseEngine {
       return false;
     }
     this.credits -= cost;
+    this._sanitizeCredits();
     const stacks = this.activeAugments.overdrive_battery || 0;
     this.abilityCooldown = Math.floor(400 * (stacks > 0 ? Math.pow(0.65, stacks) : 1.0));
     this.screenShake = 14;
     this.abilityTargeting = false;
     this.soundMgr.play('nuke');
+    this._haptic([25, 30, 35]);
 
     if (this.gameMode === 'VILLAGE') {
       this.coreHp = Math.min(this.maxCoreHp, this.coreHp + 6);
       this.shocks.push(new ShockRing(px, py, 150, GOLD, 6.0, 4));
       for (const e of this.enemies) {
         if (!e.dead && Math.hypot(e.x - px, e.y - py) <= 140) {
-          e.takeDamage(400, 'kinetic', [px, py], this.particles, this.activeAugments, this.floats);
+          e.takeDamage(400, 'kinetic', [px, py], this.particles, this.activeAugments, this.floats, this.activeAnomaly, {
+            enemies: this.enemies,
+            shocks: this.shocks,
+            soundMgr: this.soundMgr,
+          });
+          e.applyStun(45, this.floats);
         }
       }
       this.floats.push(new FloatingText('ANVIL REINFORCEMENTS! (+6 HP)', px, py - 25, GOLD));
@@ -419,7 +907,11 @@ export class ChronoDefenseEngine {
       this.shocks.push(new ShockRing(px, py, 120, col, 5.0, 3));
       for (const e of this.enemies) {
         if (!e.dead && Math.hypot(e.x - px, e.y - py) <= 110) {
-          e.takeDamage(350, 'orbital', [px, py], this.particles, this.activeAugments, this.floats, this.activeAnomaly);
+          e.takeDamage(350, 'orbital', [px, py], this.particles, this.activeAugments, this.floats, this.activeAnomaly, {
+            enemies: this.enemies,
+            shocks: this.shocks,
+            soundMgr: this.soundMgr,
+          });
         }
       }
       this.floats.push(new FloatingText(`${age.ability_name}!`, px, py - 20, col));
@@ -433,9 +925,11 @@ export class ChronoDefenseEngine {
       return;
     }
     this.credits -= 80;
+    this._sanitizeCredits();
     this.overdriveTimer = 360;
     this.screenShake = 6;
     this.soundMgr.play('emp_wave_sfx');
+    this._haptic([25, 30, 35]);
     this.floats.push(new FloatingText('OVERDRIVE ACTIVE!', PLAY_WIDTH / 2, 100, this.gameMode !== 'DOODLE' ? NEON_GREEN : DOODLE_INK));
     this._notifyState();
   }
@@ -481,10 +975,10 @@ export class ChronoDefenseEngine {
     }
 
     this.credits -= this.fluxSummonCost;
+    this._sanitizeCredits();
     this.fluxSummonCost = Math.min(150, this.fluxSummonCost + 8);
     const [gx, gy] = adj[Math.floor(Math.random() * adj.length)];
 
-    // Fixed original bug: pick key once so key & spec always match!
     let towerKey, towerSpec;
     if (catAvailable && (Math.random() < 0.25 || availableKeys.length === 0)) {
       towerKey = 'prismatic_catalyst';
@@ -498,6 +992,7 @@ export class ChronoDefenseEngine {
     newT.level = 1;
     this.towers.set(this._cellKey(gx, gy), newT);
     this.soundMgr.play('construct');
+    this._haptic(12);
     const col = this.gameMode !== 'DOODLE' ? GOLD : DOODLE_INK;
     this.shocks.push(new ShockRing(newT.x, newT.y, 45, col, 4.0, 2));
     this.floats.push(new FloatingText(`MATERIALIZE: ${newT.name}!`, newT.x, newT.y - 15, col));
@@ -505,7 +1000,10 @@ export class ChronoDefenseEngine {
   }
 
   tryFluxMerge(t1, t2) {
-    if (t1 === t2) return;
+    if (!t1 || !t2 || t1 === t2) return;
+    if (this.towers.get(this._cellKey(t1.gx, t1.gy)) !== t1 || this.towers.get(this._cellKey(t2.gx, t2.gy)) !== t2) {
+      return;
+    }
     if (t1.level !== t2.level) {
       this.floats.push(new FloatingText('MUST MATCH LEVEL!', t2.x, t2.y - 15, DANGER_RED));
       this.selectedTower = t2;
@@ -539,10 +1037,14 @@ export class ChronoDefenseEngine {
     const newT = new Tower(t2.gx, t2.gy, rk, spec, this.ageIndex);
     newT.level = t1.level + 1;
     newT.totalInvested = t1.totalInvested + t2.totalInvested;
+    newT.totalDamageDealt = t1.totalDamageDealt + t2.totalDamageDealt;
+    newT.totalCreditsEarned = t1.totalCreditsEarned + t2.totalCreditsEarned;
+    newT.kills = (t1.kills || 0) + (t2.kills || 0);
     this.towers.set(this._cellKey(t2.gx, t2.gy), newT);
     this.towers.delete(this._cellKey(t1.gx, t1.gy));
     this.selectedTower = null;
     this.soundMgr.play('fusion');
+    this._haptic([14, 24, 18]);
     const col = this.gameMode === 'DOODLE' ? DOODLE_INK : (newT.level >= 4 ? PURPLE : GOLD);
     this.shocks.push(new ShockRing(newT.x, newT.y, 60, col, 4.5, 3));
     this.floats.push(new FloatingText(`EVOLVED -> LV.${newT.level} ${newT.name}!`, newT.x, newT.y - 20, col));
@@ -571,6 +1073,12 @@ export class ChronoDefenseEngine {
   }
 
   executeFusion(t1, t2) {
+    if (!t1 || !t2 || t1 === t2 || this.towers.get(this._cellKey(t1.gx, t1.gy)) !== t1 || this.towers.get(this._cellKey(t2.gx, t2.gy)) !== t2) {
+      this.fusionMode = false;
+      this.fusionSource = null;
+      this._notifyState();
+      return;
+    }
     const cost = t1.getMergeCost();
     const k1 = new Set(Object.keys(t1.traits));
     const k2 = new Set(Object.keys(t2.traits));
@@ -581,7 +1089,9 @@ export class ChronoDefenseEngine {
       this.floats.push(new FloatingText('MERGE INVALID!', t1.x, t1.y - 15, DANGER_RED));
     } else {
       this.credits -= cost;
+      this._sanitizeCredits();
       this.soundMgr.play('fusion');
+      this._haptic([14, 24, 18]);
       t1.fuseWith(t2);
       this.towers.delete(this._cellKey(t2.gx, t2.gy));
       this.shocks.push(new ShockRing(t1.x, t1.y, 70, GOLD, 5.0, 3));
@@ -593,16 +1103,17 @@ export class ChronoDefenseEngine {
     this._notifyState();
   }
 
-  tryBuildTower(gx, gy) {
-    if (!this.selectedBuildKey) return false;
+  tryBuildTower(gx, gy, opts = {}) {
+    if (!this._selectedBuildKey) return false;
     const ck = this._cellKey(gx, gy);
     if (gx < 0 || gx >= GRID_COLS || gy < 0 || gy >= GRID_ROWS || this.pathCells.has(ck) || this.towers.has(ck)) {
       return false;
     }
-    const spec = this.currentAge.towers[this.selectedBuildKey];
+    const buildKey = this._selectedBuildKey;
+    const spec = this.currentAge.towers[buildKey];
     if (!spec) return false;
     const limit = spec.limit || 6;
-    const currentCount = this.getTowerCount(this.selectedBuildKey);
+    const currentCount = this.getTowerCount(buildKey);
     const cx = gx * GRID_SIZE + GRID_SIZE / 2;
     const cy = gy * GRID_SIZE + GRID_SIZE / 2;
     if (currentCount >= limit) {
@@ -612,14 +1123,19 @@ export class ChronoDefenseEngine {
     }
     if (this.credits >= spec.cost) {
       this.credits -= spec.cost;
-      const t = new Tower(gx, gy, this.selectedBuildKey, spec, this.ageIndex);
+      this._sanitizeCredits();
+      const t = new Tower(gx, gy, buildKey, spec, this.ageIndex);
       this.towers.set(ck, t);
       this.selectedTower = t;
+      this.pendingBuildCell = null;
       this.soundMgr.play('build');
+      this._haptic(12);
       this.shocks.push(new ShockRing(t.x, t.y, 32, this.gameMode !== 'DOODLE' ? CYAN : DOODLE_INK, 3.5, 2));
       this.floats.push(new FloatingText(`-${spec.cost} CR`, t.x, t.y, this.gameMode !== 'DOODLE' ? NEON_YELLOW : DOODLE_INK));
-      if (this.getTowerCount(this.selectedBuildKey) >= limit) {
-        this.selectedBuildKey = null;
+
+      const keepSelection = Boolean(opts.keepSelection || this.multiBuild || opts.shiftKey);
+      if (!keepSelection || this.getTowerCount(buildKey) >= limit) {
+        this._selectedBuildKey = null;
       }
       this._notifyState();
       return true;
@@ -630,53 +1146,84 @@ export class ChronoDefenseEngine {
     }
   }
 
+  confirmPendingBuild() {
+    if (!this.pendingBuildCell || !this._selectedBuildKey) {
+      this.pendingBuildCell = null;
+      this._notifyState();
+      return false;
+    }
+    const { gx, gy } = this.pendingBuildCell;
+    const built = this.tryBuildTower(gx, gy, { keepSelection: this.multiBuild });
+    this.pendingBuildCell = null;
+    if (!built) this._notifyState();
+    return built;
+  }
+
+  cancelPendingBuild() {
+    this.pendingBuildCell = null;
+    this._notifyState();
+  }
+
   upgradeTower(tower) {
-    if (!tower) return;
+    if (!tower || this.towers.get(this._cellKey(tower.gx, tower.gy)) !== tower) return false;
     if (this.gameMode === 'CHRONO_FLUX') {
       this.floats.push(new FloatingText('MERGE EQUAL LEVELS IN FLUX!', tower.x, tower.y - 15, GOLD));
-      return;
+      return false;
     }
     if (tower.level >= Tower.MAX_LEVEL) {
       this.floats.push(new FloatingText(`MAX LEVEL ${Tower.MAX_LEVEL} REACHED!`, tower.x, tower.y - 15, DANGER_RED));
       this.soundMgr.play('hit');
-      return;
+      return false;
     }
     const cost = tower.getUpgradeCost();
+    if (!Number.isFinite(cost) || cost < 0) return false;
     if (this.credits >= cost) {
       this.credits -= cost;
+      this._sanitizeCredits();
       tower.upgrade();
-      this.soundMgr.play('build');
+      this.soundMgr.play('upgrade');
+      this._haptic([14, 24, 18]);
       this.shocks.push(new ShockRing(tower.x, tower.y, 38, this.gameMode !== 'DOODLE' ? NEON_GREEN : DOODLE_INK, 4.0, 2));
       this.floats.push(new FloatingText(`LVL ${tower.level} UPGRADE!`, tower.x, tower.y, this.gameMode !== 'DOODLE' ? NEON_GREEN : DOODLE_INK));
       this._notifyState();
+      return true;
     } else {
       this.floats.push(new FloatingText(`NEED ${cost} CR!`, tower.x, tower.y - 15, DANGER_RED));
       this.soundMgr.play('hit');
+      return false;
     }
   }
 
   sellTower(tower) {
-    if (!tower) return;
-    this.credits += tower.getSellValue();
-    this.towers.delete(this._cellKey(tower.gx, tower.gy));
-    this.selectedTower = null;
-    this.fusionSource = null;
+    if (!tower) return false;
+    const ck = this._cellKey(tower.gx, tower.gy);
+    if (this.towers.get(ck) !== tower) return false;
+    const val = Math.max(0, Math.floor(tower.getSellValue() || 0));
+    this.credits += val;
+    this._sanitizeCredits();
+    this.towers.delete(ck);
+    if (this.selectedTower === tower) this.selectedTower = null;
+    if (this.fusionSource === tower) this.fusionSource = null;
     this.fusionMode = false;
+    this.pendingBuildCell = null;
     this.soundMgr.play('hit');
     this._notifyState();
+    return true;
   }
 
-  handleCellClick(gx, gy, px, py) {
+  handleCellClick(gx, gy, px, py, opts = {}) {
     if (this.gameState !== 'PLAYING' || this.gameOver || this.eraTransitioning || this.draftingAugments || this.branchSelecting) {
       return;
     }
     if (this.abilityTargeting) {
+      this.pendingBuildCell = null;
       this.callAgeAbility(px, py);
       return;
     }
 
     const clickedTower = this.getTowerAt(gx, gy);
     if (this.fusionMode && this.fusionSource) {
+      this.pendingBuildCell = null;
       if (clickedTower && clickedTower !== this.fusionSource) {
         this.executeFusion(this.fusionSource, clickedTower);
       } else {
@@ -688,6 +1235,7 @@ export class ChronoDefenseEngine {
     }
 
     if (this.gameMode === 'CHRONO_FLUX') {
+      this.pendingBuildCell = null;
       if (clickedTower) {
         if (this.selectedTower && this.selectedTower !== clickedTower) {
           this.tryFluxMerge(this.selectedTower, clickedTower);
@@ -704,22 +1252,64 @@ export class ChronoDefenseEngine {
 
     if (clickedTower) {
       this.selectedTower = clickedTower;
-      this.selectedBuildKey = null;
+      this._selectedBuildKey = null;
+      this.pendingBuildCell = null;
       this._notifyState();
-    } else if (this.selectedBuildKey) {
-      this.tryBuildTower(gx, gy);
-    } else {
-      this.selectedTower = null;
-      this._notifyState();
+      return;
     }
+
+    if (this._selectedBuildKey) {
+      const ck = this._cellKey(gx, gy);
+      const inBounds = gx >= 0 && gx < GRID_COLS && gy >= 0 && gy < GRID_ROWS;
+      const validEmpty = inBounds && !this.pathCells.has(ck) && !this.towers.has(ck);
+      const isTouch = Boolean(opts && opts.isTouch);
+      const shiftKey = Boolean(opts && opts.shiftKey);
+
+      if (isTouch) {
+        if (!validEmpty) {
+          if (this.pendingBuildCell) {
+            this.pendingBuildCell = null;
+            this._notifyState();
+          }
+          return;
+        }
+        if (this.pendingBuildCell && this.pendingBuildCell.gx === gx && this.pendingBuildCell.gy === gy) {
+          const built = this.tryBuildTower(gx, gy, { keepSelection: this.multiBuild || shiftKey });
+          this.pendingBuildCell = null;
+          if (!built) this._notifyState();
+        } else {
+          this.pendingBuildCell = {
+            gx,
+            gy,
+            px: gx * GRID_SIZE + GRID_SIZE / 2,
+            py: gy * GRID_SIZE + GRID_SIZE / 2,
+          };
+          this.selectedTower = null;
+          this._notifyState();
+        }
+      } else {
+        this.pendingBuildCell = null;
+        this.tryBuildTower(gx, gy, { keepSelection: this.multiBuild || shiftKey, shiftKey });
+      }
+      return;
+    }
+
+    this.selectedTower = null;
+    this.pendingBuildCell = null;
+    this._notifyState();
   }
 
   _handleEnemyDeath(e) {
+    if (e.killedBy) {
+      e.killedBy.kills = (e.killedBy.kills || 0) + 1;
+    }
+    const diffCfg = this._getDifficultyConfig();
     const bounty = this.activeAugments.bounty_subroutine || 0;
     const greedMult = 1.0 + this.greedStacks * 0.30;
     const rew = Math.floor(e.reward * ((e.isBoss || e.isElite) && bounty > 0 ? 1.0 + 0.30 * bounty : 1.0) * greedMult);
     this.credits += rew;
-    this.score += e.reward * 10;
+    this._sanitizeCredits();
+    this.score += Math.round(e.reward * 10 * diffCfg.scoreMult);
     this.enemiesKilled += 1;
     this.soundMgr.play('hit');
     const doodle = this.gameMode === 'DOODLE';
@@ -737,12 +1327,13 @@ export class ChronoDefenseEngine {
       this.slowMoTimer = 24;
       this.whiteFlash = 18;
       this.soundMgr.play('nuke');
+      this._haptic([35, 30, 60]);
       this.shocks.push(new ShockRing(e.x, e.y, 280, doodle ? DOODLE_INK : GOLD, 6.0, 4));
       this.floats.push(new FloatingText(`APEX ANOMALY PURGED! +${rew} CR`, e.x, e.y - 20, doodle ? DOODLE_INK : GOLD));
     }
 
     if (e.mutation === 'SPLITTER' || e.name === 'Ink Splat') {
-      const scale = (1.0 + (this.wave - 1) * 0.15) * Math.pow(1.12, this.ageIndex) * Math.pow(1.50, this.loopCount);
+      const scale = (1.0 + (this.wave - 1) * 0.15) * Math.pow(1.12, this.ageIndex) * Math.pow(1.50, this.loopCount) * diffCfg.hpMult;
       const baseHp = Math.max(8, Math.floor((e.maxHp / Math.max(0.01, scale)) * 0.40));
       for (let i = 0; i < 2; i++) {
         const cE = new Enemy(
@@ -760,6 +1351,7 @@ export class ChronoDefenseEngine {
           this.loopCount,
           null,
           true,
+          diffCfg.hpMult,
         );
         cE.pathIdx = e.pathIdx;
         cE.x = e.x + (Math.random() - 0.5) * 12;
@@ -772,7 +1364,30 @@ export class ChronoDefenseEngine {
       this.soundMgr.play('nuke');
       for (const nearby of this.enemies) {
         if (!nearby.dead && Math.hypot(nearby.x - e.x, nearby.y - e.y) <= 65) {
-          nearby.takeDamage(60, 'splash', null, this.particles, this.activeAugments, this.floats);
+          nearby.takeDamage(60, 'splash', null, this.particles, this.activeAugments, this.floats, this.activeAnomaly);
+        }
+      }
+    }
+  }
+
+  _processPendingShatters() {
+    for (const e of this.enemies) {
+      if (e._pendingShatter) {
+        const sh = e._pendingShatter;
+        e._pendingShatter = null;
+        if (this.shocks.length < 16) {
+          this.shocks.push(new ShockRing(sh.x, sh.y, 70, CYAN, 5.0, 2));
+        }
+        this.soundMgr.play('shatter');
+        for (const other of this.enemies) {
+          if (other !== e && !other.dead && Math.hypot(other.x - sh.x, other.y - sh.y) <= 70) {
+            const wasDead = other.dead;
+            const dealt = other.takeDamage(sh.dmg, 'splash', [other.x, other.y], this.settingParticles ? this.particles : null, this.activeAugments, this.floats, this.activeAnomaly, {
+              sourceTower: sh.sourceTower,
+            });
+            if (sh.sourceTower && dealt) sh.sourceTower.totalDamageDealt += dealt;
+            if (!wasDead && other.dead && sh.sourceTower && !other.killedBy) other.killedBy = sh.sourceTower;
+          }
         }
       }
     }
@@ -784,7 +1399,8 @@ export class ChronoDefenseEngine {
     if (this.slowMoTimer > 0) this.slowMoTimer -= 1;
     if (this.whiteFlash > 0) this.whiteFlash -= 1;
 
-    const effSpeedMult = this.slowMoTimer > 0 ? this.speedMult * 0.35 : this.speedMult;
+    const clampedSpeed = Math.max(1, Math.min(4, Number(this.speedMult) || 1));
+    const effSpeedMult = this.slowMoTimer > 0 ? clampedSpeed * 0.35 : clampedSpeed;
 
     if (this.rewindCooldown > 0) {
       const cdRate = this.activeAnomaly === 'CHRONO_SURGE' ? 1.3 : 1.0;
@@ -863,30 +1479,37 @@ export class ChronoDefenseEngine {
     }
 
     // Wave spawning & completion
+    const diffCfg = this._getDifficultyConfig();
     if (this.waveActive) {
       if (this.waveQueue.length > 0) {
         this.spawnTimer -= effSpeedMult;
         if (this.spawnTimer <= 0) {
           const [spec, mut] = this.waveQueue.shift();
           const chosenP = this.gameMode === 'VILLAGE' ? this._get360VillagePath() : this.pixelPath;
-          this.enemies.push(new Enemy(chosenP, spec, this.wave, this.ageIndex, this.loopCount, mut));
+          this.enemies.push(new Enemy(chosenP, spec, this.wave, this.ageIndex, this.loopCount, mut, false, diffCfg.hpMult));
           this.spawnTimer = this.gameMode === 'VILLAGE' ? 20 : 30;
         }
       } else if (this.enemies.length === 0) {
         this.waveActive = false;
         this.greedStacks = 0;
         this.credits += 50 + this.wave * 14;
+        this._sanitizeCredits();
         this.soundMgr.play('build');
         if (this.activeAugments.nanite_siphon) {
           this.coreHp = Math.min(this.maxCoreHp, this.coreHp + this.activeAugments.nanite_siphon);
         }
+        this._recordHighScore();
         if (this.gameMode !== 'DOODLE' && this.gameMode !== 'VILLAGE' && this.wave % (this.gameMode === 'MARATHON' ? 8 : 5) === 0) {
           if (this.ageIndex === 2 && this.timelineBranch === null) {
             this.branchSelecting = true;
             this.soundMgr.play('startup');
+            this.saveRun();
           } else {
             this.advanceAge();
+            this.saveRun();
           }
+        } else {
+          this.saveRun();
         }
         this._notifyState();
       }
@@ -894,7 +1517,16 @@ export class ChronoDefenseEngine {
 
     // Update hazards, shocks, projectiles
     for (let i = this.hazards.length - 1; i >= 0; i--) {
-      this.hazards[i].update(this.enemies, effSpeedMult, this.activeAugments, this.floats, this.settingParticles ? this.particles : null, this.activeAnomaly);
+      this.hazards[i].update(
+        this.enemies,
+        effSpeedMult,
+        this.activeAugments,
+        this.floats,
+        this.settingParticles ? this.particles : null,
+        this.activeAnomaly,
+        this.shocks,
+        this.soundMgr,
+      );
       if (this.hazards[i].life <= 0) this.hazards.splice(i, 1);
     }
     for (let i = this.shocks.length - 1; i >= 0; i--) {
@@ -902,9 +1534,18 @@ export class ChronoDefenseEngine {
       if (this.shocks[i].dead) this.shocks.splice(i, 1);
     }
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      this.projectiles[i].update(this.enemies, this.settingParticles ? this.particles : null, effSpeedMult, this.floats);
+      this.projectiles[i].update(
+        this.enemies,
+        this.settingParticles ? this.particles : null,
+        effSpeedMult,
+        this.floats,
+        this.lightningArcs,
+        this.soundMgr,
+        this.shocks,
+      );
       if (this.projectiles[i].dead) this.projectiles.splice(i, 1);
     }
+    this._processPendingShatters();
 
     // Update enemies
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -917,6 +1558,8 @@ export class ChronoDefenseEngine {
         if (this.coreHp <= 0) {
           this.gameOver = true;
           this.soundMgr.play('nuke');
+          this._recordHighScore();
+          this.clearSavedRun();
           this._notifyState();
           return;
         }
@@ -929,6 +1572,8 @@ export class ChronoDefenseEngine {
         if (this.coreHp <= 0) {
           this.gameOver = true;
           this.soundMgr.play('nuke');
+          this._recordHighScore();
+          this.clearSavedRun();
           this._notifyState();
           return;
         }
@@ -953,8 +1598,22 @@ export class ChronoDefenseEngine {
         this.floats,
         this.activeAnomaly,
         this.waveActive,
+        this.lightningArcs,
       );
-      if (earned) this.credits += earned;
+      if (earned) {
+        this.credits += earned;
+        this._sanitizeCredits();
+      }
+    }
+    this._processPendingShatters();
+
+    // Update & prune lightning arcs
+    for (let i = this.lightningArcs.length - 1; i >= 0; i--) {
+      this.lightningArcs[i].life -= effSpeedMult;
+      if (this.lightningArcs[i].life <= 0) this.lightningArcs.splice(i, 1);
+    }
+    if (this.lightningArcs.length > 48) {
+      this.lightningArcs.splice(0, this.lightningArcs.length - 48);
     }
 
     // Cap & update particles / floats

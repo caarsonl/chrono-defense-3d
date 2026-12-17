@@ -374,7 +374,7 @@ export const COMMON_AGES = [
         "range": 50,
         "cooldown": 180,
         "damage": 0,
-        "income": 12,
+        "income": 14,
         "limit": 3,
         "color": [
           215,
@@ -383,7 +383,7 @@ export const COMMON_AGES = [
         ],
         "sfx": "bone_crack",
         "role": "Economy",
-        "desc": "Mines amber nodules, yielding +12 Credits every 3s during waves."
+        "desc": "Mines amber nodules, yielding +14 Credits every 3s during waves."
       },
       "rock_thrower": {
         "name": "Rock Thrower",
@@ -405,8 +405,8 @@ export const COMMON_AGES = [
         "name": "Tar Pit",
         "cost": 90,
         "range": 95,
-        "cooldown": 55,
-        "damage": 8,
+        "cooldown": 48,
+        "damage": 14,
         "limit": 4,
         "color": [
           45,
@@ -472,8 +472,8 @@ export const COMMON_AGES = [
         "name": "Fire Basin",
         "cost": 95,
         "range": 90,
-        "cooldown": 48,
-        "damage": 18,
+        "cooldown": 44,
+        "damage": 24,
         "limit": 5,
         "color": [
           230,
@@ -489,8 +489,8 @@ export const COMMON_AGES = [
         "name": "Bone Smasher",
         "cost": 120,
         "range": 140,
-        "cooldown": 60,
-        "damage": 46,
+        "cooldown": 52,
+        "damage": 56,
         "limit": 4,
         "color": [
           210,
@@ -600,7 +600,7 @@ export const COMMON_AGES = [
         "range": 50,
         "cooldown": 180,
         "damage": 0,
-        "income": 18,
+        "income": 20,
         "limit": 3,
         "color": [
           255,
@@ -609,7 +609,7 @@ export const COMMON_AGES = [
         ],
         "sfx": "bell_chime",
         "role": "Economy",
-        "desc": "Strikes silver drachmas, generating +18 Credits every 3s during waves."
+        "desc": "Strikes silver drachmas, generating +20 Credits every 3s during waves."
       },
       "phalanx_post": {
         "name": "Phalanx Post",
@@ -632,8 +632,8 @@ export const COMMON_AGES = [
         "name": "Greek Fire Vat",
         "cost": 115,
         "range": 95,
-        "cooldown": 44,
-        "damage": 26,
+        "cooldown": 40,
+        "damage": 32,
         "limit": 5,
         "color": [
           245,
@@ -650,7 +650,7 @@ export const COMMON_AGES = [
         "cost": 130,
         "range": 140,
         "cooldown": 1,
-        "damage": 1.8,
+        "damage": 5.5,
         "limit": 4,
         "color": [
           255,
@@ -681,7 +681,7 @@ export const COMMON_AGES = [
         "name": "Zeus Altar",
         "cost": 140,
         "range": 120,
-        "cooldown": 50,
+        "cooldown": 44,
         "damage": 42,
         "limit": 4,
         "color": [
@@ -849,8 +849,8 @@ export const COMMON_AGES = [
         "name": "Wizard Spire",
         "cost": 150,
         "range": 135,
-        "cooldown": 48,
-        "damage": 42,
+        "cooldown": 42,
+        "damage": 52,
         "limit": 4,
         "color": [
           145,
@@ -899,8 +899,8 @@ export const COMMON_AGES = [
         "name": "Cauldron Vat",
         "cost": 120,
         "range": 85,
-        "cooldown": 50,
-        "damage": 30,
+        "cooldown": 44,
+        "damage": 38,
         "limit": 4,
         "color": [
           75,
@@ -933,8 +933,8 @@ export const COMMON_AGES = [
         "name": "Alchemist Lab",
         "cost": 135,
         "range": 125,
-        "cooldown": 40,
-        "damage": 22,
+        "cooldown": 36,
+        "damage": 32,
         "limit": 4,
         "color": [
           50,
@@ -950,8 +950,8 @@ export const COMMON_AGES = [
         "name": "War Belfry",
         "cost": 160,
         "range": 130,
-        "cooldown": 70,
-        "damage": 25,
+        "cooldown": 55,
+        "damage": 38,
         "limit": 3,
         "color": [
           210,
@@ -960,6 +960,7 @@ export const COMMON_AGES = [
         ],
         "sfx": "bell_chime",
         "slow": 0.65,
+        "splash": 55,
         "role": "Sonic",
         "desc": "Rings consecrated bell stunning hostiles."
       }
@@ -1106,8 +1107,8 @@ export const TECH_AGES = [
         "name": "Steam Vent",
         "cost": 130,
         "range": 95,
-        "cooldown": 5,
-        "damage": 3.2,
+        "cooldown": 8,
+        "damage": 8.5,
         "limit": 4,
         "color": [
           180,
@@ -1115,6 +1116,7 @@ export const TECH_AGES = [
           70
         ],
         "sfx": "steam_hiss",
+        "splash": 35,
         "role": "Steam",
         "desc": "Vents boiling steam cloud over road."
       },
@@ -1358,8 +1360,8 @@ export const TECH_AGES = [
         "name": "Radar Jammer",
         "cost": 160,
         "range": 130,
-        "cooldown": 60,
-        "damage": 22,
+        "cooldown": 48,
+        "damage": 36,
         "limit": 3,
         "color": [
           70,
@@ -1368,6 +1370,7 @@ export const TECH_AGES = [
         ],
         "sfx": "radar_ping",
         "slow": 0.6,
+        "splash": 45,
         "role": "Jammer",
         "desc": "Disrupts and slows hostiles."
       },
@@ -1424,8 +1427,8 @@ export const TECH_AGES = [
         "name": "Napalm Bunker",
         "cost": 175,
         "range": 115,
-        "cooldown": 6,
-        "damage": 4.5,
+        "cooldown": 12,
+        "damage": 18,
         "limit": 4,
         "color": [
           255,
@@ -1433,7 +1436,7 @@ export const TECH_AGES = [
           20
         ],
         "sfx": "flame_hiss",
-        "splash": 25,
+        "splash": 32,
         "role": "Napalm",
         "desc": "High-pressure incendiary fuel stream."
       },
@@ -1458,7 +1461,7 @@ export const TECH_AGES = [
         "cost": 220,
         "range": 130,
         "cooldown": 45,
-        "damage": 26,
+        "damage": 34,
         "limit": 3,
         "color": [
           80,
@@ -1632,8 +1635,8 @@ export const TECH_AGES = [
         "name": "Cyber Jammer",
         "cost": 170,
         "range": 125,
-        "cooldown": 50,
-        "damage": 28,
+        "cooldown": 44,
+        "damage": 44,
         "limit": 3,
         "color": [
           160,
@@ -1642,6 +1645,7 @@ export const TECH_AGES = [
         ],
         "sfx": "emp_wave_sfx",
         "slow": 0.65,
+        "splash": 45,
         "role": "Disrupt",
         "desc": "Disrupts augments and drains energy shields."
       },
@@ -1683,8 +1687,8 @@ export const TECH_AGES = [
         "name": "Nanite Cloud Rig",
         "cost": 225,
         "range": 110,
-        "cooldown": 40,
-        "damage": 35,
+        "cooldown": 35,
+        "damage": 52,
         "limit": 4,
         "color": [
           0,
@@ -1726,7 +1730,7 @@ export const TECH_AGES = [
       },
       "boss": {
         "name": "AI Overlord",
-        "hp": 9800,
+        "hp": 9000,
         "speed": 0.42,
         "reward": 440,
         "color": [
@@ -1818,10 +1822,10 @@ export const TECH_AGES = [
       },
       "pulse_gatling": {
         "name": "Pulse Gatling",
-        "cost": 100,
-        "range": 135,
-        "cooldown": 20,
-        "damage": 24,
+        "cost": 150,
+        "range": 140,
+        "cooldown": 12,
+        "damage": 34,
         "limit": 6,
         "color": [
           0,
@@ -1834,10 +1838,10 @@ export const TECH_AGES = [
       },
       "hyper_railgun": {
         "name": "Hyper Railgun",
-        "cost": 190,
-        "range": 240,
-        "cooldown": 65,
-        "damage": 180,
+        "cost": 240,
+        "range": 250,
+        "cooldown": 52,
+        "damage": 255,
         "limit": 3,
         "color": [
           175,
@@ -1851,10 +1855,10 @@ export const TECH_AGES = [
       },
       "plasma_mortar": {
         "name": "Plasma Mortar",
-        "cost": 165,
-        "range": 150,
-        "cooldown": 56,
-        "damage": 75,
+        "cost": 220,
+        "range": 170,
+        "cooldown": 54,
+        "damage": 195,
         "limit": 4,
         "color": [
           255,
@@ -1862,16 +1866,16 @@ export const TECH_AGES = [
           0
         ],
         "sfx": "plasma_mortar_sfx",
-        "splash": 55,
+        "splash": 70,
         "role": "Napalm",
         "desc": "Lobs thermal splash shells."
       },
       "emp_disrupter": {
         "name": "EMP Disrupter",
-        "cost": 145,
-        "range": 125,
-        "cooldown": 55,
-        "damage": 18,
+        "cost": 180,
+        "range": 135,
+        "cooldown": 45,
+        "damage": 48,
         "limit": 3,
         "color": [
           0,
@@ -1879,15 +1883,16 @@ export const TECH_AGES = [
           140
         ],
         "sfx": "emp_wave_sfx",
+        "splash": 55,
         "role": "Disrupt",
         "desc": "Instantly strips energy shields."
       },
       "tachyon_beam": {
         "name": "Tachyon Beam",
-        "cost": 175,
-        "range": 140,
+        "cost": 210,
+        "range": 150,
         "cooldown": 1,
-        "damage": 2.2,
+        "damage": 9.0,
         "limit": 4,
         "color": [
           255,
@@ -1900,10 +1905,10 @@ export const TECH_AGES = [
       },
       "nanite_hive": {
         "name": "Nanite Hive",
-        "cost": 185,
-        "range": 130,
-        "cooldown": 45,
-        "damage": 22,
+        "cost": 220,
+        "range": 135,
+        "cooldown": 42,
+        "damage": 44,
         "limit": 3,
         "color": [
           110,
@@ -1916,10 +1921,10 @@ export const TECH_AGES = [
       },
       "cryo_siphon": {
         "name": "Cryo Siphon",
-        "cost": 130,
-        "range": 115,
-        "cooldown": 18,
-        "damage": 10,
+        "cost": 175,
+        "range": 125,
+        "cooldown": 20,
+        "damage": 36,
         "limit": 4,
         "color": [
           120,
@@ -1928,6 +1933,7 @@ export const TECH_AGES = [
         ],
         "sfx": "cryo_freeze",
         "slow": 0.65,
+        "splash": 45,
         "role": "Freeze",
         "desc": "Chills & freezes targets."
       },
@@ -1949,10 +1955,10 @@ export const TECH_AGES = [
       },
       "singularity": {
         "name": "Singularity",
-        "cost": 650,
+        "cost": 580,
         "range": 220,
-        "cooldown": 110,
-        "damage": 320,
+        "cooldown": 95,
+        "damage": 420,
         "limit": 1,
         "color": [
           255,
@@ -1994,7 +2000,7 @@ export const TECH_AGES = [
       },
       "boss": {
         "name": "Chrono Demiurge",
-        "hp": 13500,
+        "hp": 11500,
         "speed": 0.38,
         "reward": 600,
         "color": [
@@ -2142,7 +2148,7 @@ export const MYSTIC_AGES = [
         "cost": 190,
         "range": 125,
         "cooldown": 42,
-        "damage": 24,
+        "damage": 34,
         "limit": 3,
         "color": [
           140,
@@ -2157,8 +2163,8 @@ export const MYSTIC_AGES = [
         "name": "Leyline Coil",
         "cost": 165,
         "range": 130,
-        "cooldown": 36,
-        "damage": 52,
+        "cooldown": 34,
+        "damage": 56,
         "limit": 4,
         "color": [
           0,
@@ -2309,8 +2315,8 @@ export const MYSTIC_AGES = [
         "name": "Shadow Marionette",
         "cost": 165,
         "range": 135,
-        "cooldown": 52,
-        "damage": 25,
+        "cooldown": 44,
+        "damage": 44,
         "limit": 3,
         "color": [
           120,
@@ -2319,6 +2325,7 @@ export const MYSTIC_AGES = [
         ],
         "sfx": "emp_wave_sfx",
         "slow": 0.65,
+        "splash": 45,
         "role": "Disrupt",
         "desc": "Creeping shadow tentacles snaring foes and draining energy shields."
       },
@@ -2358,8 +2365,8 @@ export const MYSTIC_AGES = [
         "name": "Sinfire Pyre",
         "cost": 180,
         "range": 120,
-        "cooldown": 7,
-        "damage": 4.8,
+        "cooldown": 12,
+        "damage": 20,
         "limit": 4,
         "color": [
           255,
@@ -2367,7 +2374,7 @@ export const MYSTIC_AGES = [
           140
         ],
         "sfx": "flame_hiss",
-        "splash": 30,
+        "splash": 32,
         "role": "Napalm",
         "desc": "Violet soulflame searing the road with lingering fire."
       }
@@ -2503,7 +2510,7 @@ export const MYSTIC_AGES = [
         "cost": 220,
         "range": 155,
         "cooldown": 1,
-        "damage": 2.4,
+        "damage": 8.5,
         "limit": 4,
         "color": [
           255,
@@ -2535,7 +2542,7 @@ export const MYSTIC_AGES = [
         "cost": 205,
         "range": 130,
         "cooldown": 20,
-        "damage": 26,
+        "damage": 36,
         "limit": 4,
         "color": [
           130,
@@ -2544,6 +2551,7 @@ export const MYSTIC_AGES = [
         ],
         "sfx": "cryo_freeze",
         "slow": 0.72,
+        "splash": 40,
         "role": "Freeze",
         "desc": "Boreal holy chill freezing foes for shatter combos."
       },
@@ -2552,7 +2560,7 @@ export const MYSTIC_AGES = [
         "cost": 245,
         "range": 160,
         "cooldown": 32,
-        "damage": 85,
+        "damage": 92,
         "limit": 4,
         "color": [
           255,
@@ -2610,7 +2618,7 @@ export const MYSTIC_AGES = [
       },
       "boss": {
         "name": "Archon of Chaos",
-        "hp": 10500,
+        "hp": 9500,
         "speed": 0.4,
         "reward": 460,
         "color": [
@@ -2702,10 +2710,10 @@ export const MYSTIC_AGES = [
       },
       "astral_lance": {
         "name": "Astral Lance",
-        "cost": 210,
+        "cost": 240,
         "range": 250,
-        "cooldown": 58,
-        "damage": 210,
+        "cooldown": 50,
+        "damage": 270,
         "limit": 3,
         "color": [
           255,
@@ -2719,10 +2727,10 @@ export const MYSTIC_AGES = [
       },
       "singularity_gate": {
         "name": "Divine Singularity",
-        "cost": 650,
+        "cost": 580,
         "range": 220,
-        "cooldown": 110,
-        "damage": 330,
+        "cooldown": 95,
+        "damage": 440,
         "limit": 1,
         "color": [
           255,
@@ -2736,10 +2744,10 @@ export const MYSTIC_AGES = [
       },
       "seraph_drones": {
         "name": "Cherubim Hive",
-        "cost": 200,
+        "cost": 220,
         "range": 135,
         "cooldown": 42,
-        "damage": 25,
+        "damage": 46,
         "limit": 3,
         "color": [
           255,
@@ -2752,10 +2760,10 @@ export const MYSTIC_AGES = [
       },
       "karma_mirror": {
         "name": "Karma Mirror",
-        "cost": 185,
+        "cost": 210,
         "range": 145,
         "cooldown": 1,
-        "damage": 2.5,
+        "damage": 9.2,
         "limit": 4,
         "color": [
           255,
@@ -2812,7 +2820,7 @@ export const MYSTIC_AGES = [
       },
       "boss": {
         "name": "Omnipotent Demiurge",
-        "hp": 14000,
+        "hp": 12000,
         "speed": 0.36,
         "reward": 650,
         "color": [
@@ -2924,8 +2932,8 @@ export const DOODLE_CONFIG = {
       "name": "Ink Fountain",
       "cost": 95,
       "range": 105,
-      "cooldown": 48,
-      "damage": 12,
+      "cooldown": 42,
+      "damage": 20,
       "limit": 5,
       "color": [
         25,
@@ -2993,7 +3001,7 @@ export const DOODLE_CONFIG = {
       "cost": 170,
       "range": 145,
       "cooldown": 1,
-      "damage": 2.2,
+      "damage": 6.2,
       "limit": 4,
       "color": [
         25,
@@ -3133,7 +3141,7 @@ export const DOODLE_CONFIG = {
     },
     "boss_wyrm": {
       "name": "Origami Wyrm",
-      "hp": 5200,
+      "hp": 4600,
       "speed": 0.58,
       "reward": 270,
       "color": [
@@ -3147,7 +3155,7 @@ export const DOODLE_CONFIG = {
     },
     "boss_proctor": {
       "name": "Red Ink Proctor",
-      "hp": 7400,
+      "hp": 6200,
       "speed": 0.44,
       "reward": 350,
       "color": [
@@ -3526,7 +3534,7 @@ export const VILLAGE_CONFIG = {
       "cost": 75,
       "range": 125,
       "cooldown": 25,
-      "damage": 8,
+      "damage": 15,
       "limit": 6,
       "color": [
         235,
@@ -3535,6 +3543,7 @@ export const VILLAGE_CONFIG = {
       ],
       "sfx": "rock_throw",
       "slow": 0.55,
+      "splash": 30,
       "role": "Slow",
       "desc": "Hurls sub-zero snowballs chilling hostiles and slowing advance speed."
     },
@@ -3543,7 +3552,7 @@ export const VILLAGE_CONFIG = {
       "cost": 85,
       "range": 140,
       "cooldown": 14,
-      "damage": 15,
+      "damage": 17,
       "limit": 6,
       "color": [
         120,
@@ -3575,8 +3584,8 @@ export const VILLAGE_CONFIG = {
       "name": "Witch Cauldron",
       "cost": 130,
       "range": 105,
-      "cooldown": 42,
-      "damage": 22,
+      "cooldown": 36,
+      "damage": 34,
       "limit": 4,
       "color": [
         145,
@@ -3681,7 +3690,7 @@ export const VILLAGE_CONFIG = {
     },
     "boss_ravager": {
       "name": "Ravager Beast",
-      "hp": 3200,
+      "hp": 2200,
       "speed": 0.6,
       "reward": 240,
       "color": [
@@ -3695,7 +3704,7 @@ export const VILLAGE_CONFIG = {
     },
     "boss_evoker": {
       "name": "Raid Evoker",
-      "hp": 4800,
+      "hp": 3200,
       "speed": 0.45,
       "reward": 320,
       "color": [

@@ -12,6 +12,7 @@ function getCachedCanvasTex(key, size, drawFn) {
   drawFn(ctx, size);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { ...(tex.userData || {}), shared: true };
   TEX_CACHE.set(key, tex);
   return tex;
 }
@@ -239,6 +240,16 @@ export function createTowerMesh(tower, gameMode) {
   selectRing.visible = false;
   root.add(selectRing);
 
+  // Upgrade / Fusion pulse ring
+  const upgradeRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.86, 1.10, 32),
+    new THREE.MeshBasicMaterial({ color: isDoodle ? 0x191c24 : 0x16e08b, side: THREE.DoubleSide, transparent: true, opacity: 0, depthWrite: false }),
+  );
+  upgradeRing.rotation.x = -Math.PI / 2;
+  upgradeRing.position.y = 0.07;
+  upgradeRing.visible = false;
+  root.add(upgradeRing);
+
   // Level pips group (flat glowing gems along front edge of pedestal)
   const levelPips = new THREE.Group();
   levelPips.position.y = 0.08;
@@ -250,9 +261,12 @@ export function createTowerMesh(tower, gameMode) {
     tierRing,
     alertRing,
     selectRing,
+    upgradeRing,
     levelPips,
     lastLevel: -1,
     lastTier: -1,
+    upgradePulse: 0,
+    baseScaleBoost: 1.0,
   };
 
   syncTowerVisuals(root, tower, isDoodle);
@@ -261,13 +275,23 @@ export function createTowerMesh(tower, gameMode) {
 
 const PIP_GEO = new THREE.CircleGeometry(0.11, 6);
 PIP_GEO.rotateX(-Math.PI / 2);
+PIP_GEO.userData = { ...(PIP_GEO.userData || {}), shared: true };
 
 export function syncTowerVisuals(root, tower, isDoodle) {
   const ud = root.userData;
   if (ud.lastLevel !== tower.level || ud.lastTier !== tower.tier) {
+    const upgraded = ud.lastLevel > 0 && (tower.level > ud.lastLevel || tower.tier > ud.lastTier);
     ud.lastLevel = tower.level;
     ud.lastTier = tower.tier;
-    while (ud.levelPips.children.length) ud.levelPips.remove(ud.levelPips.children[0]);
+
+    const oldMats = new Set();
+    while (ud.levelPips.children.length) {
+      const ch = ud.levelPips.children[0];
+      if (ch.material) oldMats.add(ch.material);
+      ud.levelPips.remove(ch);
+    }
+    for (const m of oldMats) m.dispose();
+
     const pipCol = tower.level >= 5 ? 0xffd22d : (isDoodle ? 0x191c24 : 0x00f0ff);
     const pipMat = new THREE.MeshBasicMaterial({ color: pipCol, depthWrite: false });
     const count = Math.min(7, tower.level);
@@ -278,11 +302,17 @@ export function syncTowerVisuals(root, tower, isDoodle) {
       ud.levelPips.add(pip);
     }
     const scaleBoost = 1.0 + Math.min(0.24, (tower.level - 1) * 0.045 + (tower.tier - 1) * 0.07);
+    ud.baseScaleBoost = scaleBoost;
     ud.baseSprite.scale.set(2.35 * scaleBoost, 2.35 * scaleBoost, 1);
     ud.turret.scale.setScalar(scaleBoost);
     ud.tierRing.visible = tower.tier > 1;
     if (tower.tier === 3) ud.tierRing.material.color.setHex(rgbToInt(PURPLE));
     else if (tower.tier === 2) ud.tierRing.material.color.setHex(rgbToInt(GOLD));
+
+    if (upgraded && ud.upgradeRing) {
+      ud.upgradePulse = 1.0;
+      ud.upgradeRing.material.color.setHex(tower.tier > 1 ? rgbToInt(GOLD) : (isDoodle ? 0x191c24 : 0x16e08b));
+    }
   }
 }
 
@@ -413,12 +443,44 @@ export function createEnemyMesh(enemy, gameMode) {
   statusRing.visible = false;
   root.add(statusRing);
 
+  // Sonic / Nanite Stun golden ring + overhead halo
+  const stunRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.84 * scale, 1.00 * scale, 16),
+    new THREE.MeshBasicMaterial({ color: 0xffd22d, side: THREE.DoubleSide, transparent: true, opacity: 0.92, depthWrite: false }),
+  );
+  stunRing.rotation.x = -Math.PI / 2;
+  stunRing.position.y = 0.11;
+  stunRing.visible = false;
+  root.add(stunRing);
+
+  const stunHalo = new THREE.Mesh(
+    new THREE.RingGeometry(0.28 * scale, 0.42 * scale, 12),
+    new THREE.MeshBasicMaterial({ color: 0xffdf4d, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false }),
+  );
+  stunHalo.rotation.x = -Math.PI / 2;
+  stunHalo.position.y = enemy.isFlying ? 3.2 : Math.max(1.65, 1.85 * scale);
+  stunHalo.visible = false;
+  root.add(stunHalo);
+
+  // EMP Disrupted electric blue static ring (octagonal for jagged static feel)
+  const empRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.92 * scale, 1.08 * scale, 8),
+    new THREE.MeshBasicMaterial({ color: 0x2fb8ff, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false }),
+  );
+  empRing.rotation.x = -Math.PI / 2;
+  empRing.position.y = 0.10;
+  empRing.visible = false;
+  root.add(empRing);
+
   root.userData = {
     sprite,
     spMat,
     spriteSize,
     shieldMesh,
     statusRing,
+    stunRing,
+    stunHalo,
+    empRing,
     scale,
   };
   return root;
